@@ -1029,6 +1029,28 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     private bool CanOpenSelected() => _entries.Any(e => e.IsSelected);
 
+    /// <summary>用系统属性对话框显示当前选中项（无选中时显示当前文件夹）的属性。</summary>
+    [RelayCommand(CanExecute = nameof(CanShowProperties))]
+    private void ShowProperties()
+    {
+        var target = SelectedEntries.FirstOrDefault()?.Path ?? _currentPath;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(target)
+            {
+                UseShellExecute = true,
+                Verb = "properties",
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"打开属性失败：{target}", ex);
+        }
+    }
+
+    private bool CanShowProperties() => IsRealDrive;
+
     /// <summary>当前是否有选中项（供右键菜单等界面使用）。</summary>
     public bool HasSelection => _entries.Any(e => e.IsSelected);
 
@@ -1053,6 +1075,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         RenameCommand.NotifyCanExecuteChanged();
         NewFolderCommand.NotifyCanExecuteChanged();
         OpenSelectedCommand.NotifyCanExecuteChanged();
+        ShowPropertiesCommand.NotifyCanExecuteChanged();
     }
 
     private static readonly string[] SizeUnits = ["B", "KB", "MB", "GB", "TB"];

@@ -743,6 +743,14 @@
                                 <TextBlock Grid.Column="1" Text="刷新" Classes="MenuText"/>
                             </Grid>
                         </Button>
+                        <Border Classes="MenuSeparator"/>
+                        <Button Classes="MenuRow" Click="OnMenuActionClick"
+                                Command="{Binding ShowPropertiesCommand}">
+                            <Grid ColumnDefinitions="24,*">
+                                <TextBlock Text="&#xE946;" Classes="MenuIcon"/>
+                                <TextBlock Grid.Column="1" Text="属性" Classes="MenuText"/>
+                            </Grid>
+                        </Button>
                     </StackPanel>
                 </Border>
             </Popup>
