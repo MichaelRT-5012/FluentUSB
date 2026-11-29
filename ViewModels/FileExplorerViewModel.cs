@@ -316,6 +316,18 @@ public partial class FileExplorerViewModel : ViewModelBase
         return parent.EndsWith(':') ? parent + Path.DirectorySeparatorChar : parent;
     }
 
+    /// <summary>是否显示隐藏/系统文件（「查看」菜单）。</summary>
+    [ObservableProperty]
+    private bool _showHiddenFiles;
+
+    partial void OnShowHiddenFilesChanged(bool value) =>
+        // 重新读取当前目录，保留当前排序与分组设置
+        LoadDirectory(FileListChangeKind.Navigation);
+
+    /// <summary>「查看」菜单：切换是否显示隐藏文件。</summary>
+    [RelayCommand]
+    private void ToggleShowHidden() => ShowHiddenFiles = !ShowHiddenFiles;
+
     private void LoadDirectory(FileListChangeKind kind)
     {
         _loadFailed = false;
@@ -340,7 +352,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         RaiseCommandStates();
     }
 
-    private static List<FileEntry> ReadRealDirectory(string path)
+    private List<FileEntry> ReadRealDirectory(string path)
     {
         var result = new List<FileEntry>();
 
@@ -348,6 +360,9 @@ public partial class FileExplorerViewModel : ViewModelBase
         {
             try
             {
+                if (!ShowHiddenFiles && IsHiddenOrSystem(info))
+                    continue;
+
                 if (info is DirectoryInfo directory)
                     result.Add(new FileEntry(directory.FullName, directory.Name, true, directory.LastWriteTime, 0));
                 else if (info is FileInfo file)
@@ -360,6 +375,19 @@ public partial class FileExplorerViewModel : ViewModelBase
         }
 
         return result;
+    }
+
+    /// <summary>隐藏或系统属性任一存在即视为默认不显示。</summary>
+    private static bool IsHiddenOrSystem(FileSystemInfo info)
+    {
+        try
+        {
+            return (info.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     // ---------- 选择 ----------
