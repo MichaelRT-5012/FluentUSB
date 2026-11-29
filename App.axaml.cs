@@ -408,9 +408,15 @@ public partial class App : Application
     /// <summary>安全弹出 U 盘；失败时弹说明窗口（成功则等系统移除事件自动收敛界面）。</summary>
     internal async Task EjectDriveAsync(UsbDriveInfo drive, Window? owner = null)
     {
+        // 示例盘没有真实设备，直接从列表移除并关闭其文件窗口即可
         if (drive.IsDemo)
         {
-            ShowMessage("示例 U 盘", "示例盘使用内置数据，不需要弹出。", owner);
+            _mainViewModel.RemoveDrive(drive.DriveLetter);
+
+            if (_explorerWindows.Remove(drive.DriveLetter, out var demoExplorer))
+                demoExplorer.Close();
+
+            Log.Info("已移除示例 U 盘");
             return;
         }
 
