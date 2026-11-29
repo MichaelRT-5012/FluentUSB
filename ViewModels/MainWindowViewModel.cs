@@ -22,6 +22,9 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>已连接的 U 盘。</summary>
     public ObservableCollection<UsbDriveViewModel> DriveList { get; } = [];
 
+    /// <summary>列表变化（新增/移除/刷新）时触发，供托盘菜单同步。</summary>
+    public event Action? DrivesChanged;
+
     /// <summary>有 U 盘时显示列表，否则显示空状态。</summary>
     [ObservableProperty]
     private bool _hasDrives;
@@ -100,5 +103,6 @@ public partial class MainWindowViewModel : ViewModelBase
     {
         HasDrives = DriveList.Count > 0;
         OnPropertyChanged(nameof(StatusText));
+        DrivesChanged?.Invoke();
     }
 }

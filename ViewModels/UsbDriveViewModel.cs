@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using Avalonia;
 using CommunityToolkit.Mvvm.Input;
 using FluentUSB.Models;
@@ -25,5 +26,13 @@ public partial class UsbDriveViewModel : ViewModelBase
     {
         if (Application.Current is App app)
             app.OpenExplorer(Drive);
+    }
+
+    /// <summary>安全弹出：失败时由 App 弹出说明窗口。</summary>
+    [RelayCommand]
+    private async Task EjectDrive()
+    {
+        if (Application.Current is App app)
+            await app.EjectDriveAsync(Drive);
     }
 }

@@ -102,6 +102,7 @@ public partial class SettingsViewModel : ObservableObject
         _startWithWindows = StartupService.IsEnabled;
         _showMainWindowOnStartup = settings.ShowMainWindowOnStartup;
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
+        _trayClickIndex = (int)settings.TrayClickAction;
         _surfaceOpacityPercent = Math.Round(settings.SurfaceOpacity * 100);
         _toastOpacityPercent = Math.Round(settings.ToastOpacity * 100);
         _toastStyleIndex = (int)settings.ToastStyle;
@@ -138,6 +139,10 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>插入 U 盘时是否弹出提示卡片。</summary>
     [ObservableProperty]
     private bool _showToastOnArrival;
+
+    /// <summary>单击托盘图标行为：0 显示主窗口 / 1 打开设置 / 2 无操作。</summary>
+    [ObservableProperty]
+    private int _trayClickIndex;
 
     public bool IsGeneralSection => SectionIndex == 0;
 
@@ -216,6 +221,15 @@ public partial class SettingsViewModel : ObservableObject
 
         SettingsStore.Current.ShowToastOnDriveArrival = value;
         SettingsStore.NotifyToast();
+    }
+
+    partial void OnTrayClickIndexChanged(int value)
+    {
+        if (_synchronizing || !Enum.IsDefined(typeof(TrayClickAction), value))
+            return;
+
+        SettingsStore.Current.TrayClickAction = (TrayClickAction)value;
+        SettingsStore.NotifyGeneral();
     }
 
     /// <summary>窗口底色不透明度（40 ~ 100）。</summary>
@@ -355,6 +369,7 @@ public partial class SettingsViewModel : ObservableObject
         _synchronizing = true;
         SurfaceOpacityPercent = Math.Round(defaults.SurfaceOpacity * 100);
         ShowToastOnArrival = defaults.ShowToastOnDriveArrival;
+        TrayClickIndex = (int)defaults.TrayClickAction;
         ToastStyleIndex = (int)defaults.ToastStyle;
         ToastOpacityPercent = Math.Round(defaults.ToastOpacity * 100);
         ThemeIndex = (int)defaults.Theme;

@@ -133,7 +133,7 @@
                                 <Border Classes="DriveCard" Margin="0,0,0,4">
                                     <Button Classes="DriveRow" Command="{Binding OpenDriveCommand}"
                                             ToolTip.Tip="打开">
-                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
 
                                             <Grid Width="32" Height="32" VerticalAlignment="Center">
                                                 <Border CornerRadius="4" Opacity="0.14"
@@ -169,7 +169,17 @@
                                                 </TextBlock>
                                             </StackPanel>
 
-                                            <TextBlock Grid.Column="2" Text="&#xE76C;"
+                                            <Button Grid.Column="2" Classes="IconOnly"
+                                                    Command="{Binding EjectDriveCommand}"
+                                                    ToolTip.Tip="安全弹出"
+                                                    VerticalAlignment="Center"
+                                                    Margin="0,0,6,0">
+                                                <Path Width="14" Height="14" Stretch="Uniform"
+                                                      Fill="{DynamicResource TextFillColorSecondaryBrush}"
+                                                      Data="M2,6 L8,1 L14,6 Z M2,8 H14 V10 H2 Z"/>
+                                            </Button>
+
+                                            <TextBlock Grid.Column="3" Text="&#xE76C;"
                                                        FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                                        FontSize="12"
                                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"

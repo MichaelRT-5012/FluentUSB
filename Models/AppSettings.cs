@@ -44,6 +44,14 @@ public enum AppTheme
     Light,
 }
 
+/// <summary>单击托盘图标时执行的操作。</summary>
+public enum TrayClickAction
+{
+    ShowMainWindow,
+    OpenSettings,
+    None,
+}
+
 /// <summary>插入弹窗的绘制方式。</summary>
 public enum ToastStyle
 {
@@ -89,4 +97,7 @@ public sealed class AppSettings
 
     /// <summary>插入 U 盘时是否弹出提示卡片。</summary>
     public bool ShowToastOnDriveArrival { get; set; } = true;
+
+    /// <summary>单击托盘图标时执行的操作（右键菜单不受影响）。</summary>
+    public TrayClickAction TrayClickAction { get; set; } = TrayClickAction.ShowMainWindow;
 }

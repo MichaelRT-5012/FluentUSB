@@ -687,6 +687,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     // ---------- 顶部菜单 ----------
 
+    private async void OnEjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (Application.Current is App app)
+            await app.EjectDriveAsync(_viewModel.Drive, this);
+    }
+
     private void OnSortMenuClick(object? sender, RoutedEventArgs e)
     {
         ViewPopup.IsOpen = false;

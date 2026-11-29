@@ -517,6 +517,19 @@
                         <TextBlock Text="&#xE70D;" Classes="MenuChevron"/>
                     </StackPanel>
                 </Button>
+
+                <Border Width="1" Margin="6,6" Background="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+
+                <Button Classes="CommandButton" Click="OnEjectClick"
+                        ToolTip.Tip="安全弹出此 U 盘">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Width="14" Height="14" Stretch="Uniform"
+                              Fill="{DynamicResource TextFillColorPrimaryBrush}"
+                              VerticalAlignment="Center"
+                              Data="M2,6 L8,1 L14,6 Z M2,8 H14 V10 H2 Z"/>
+                        <TextBlock Text="弹出" Classes="CommandText"/>
+                    </StackPanel>
+                </Button>
             </StackPanel>
 
             <!-- 排序菜单浮层 -->

@@ -30,6 +30,7 @@ public partial class App : Application
     private OobeWindow? _oobeWindow;
     private InstanceConflictWindow? _conflictWindow;
     private UsbDeviceMonitor? _usbMonitor;
+    private readonly List<MessageWindow> _messageWindows = [];
 
     // 每个盘符一个内建文件浏览器，重复打开时只激活已有窗口
     private readonly Dictionary<string, FileExplorerWindow> _explorerWindows = new(StringComparer.OrdinalIgnoreCase);
@@ -55,6 +56,9 @@ public partial class App : Application
         SettingsStore.SurfaceChanged += OnSurfaceChanged;
         SettingsStore.BehaviorChanged += OnBehaviorChanged;
 
+        // 托盘菜单里的 U 盘列表随主窗口列表一起更新
+        _mainViewModel.DrivesChanged += RebuildTrayMenu;
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // 仅允许托盘「退出」结束进程；关闭主窗口只隐藏，不退出
@@ -68,8 +72,11 @@ public partial class App : Application
                 OpenOobe();
         }
 
-        // 主窗口显示时才会刷新列表，这里不再重复枚举一次驱动器
         StartUsbMonitor();
+
+        // 托盘菜单要反映启动时已连接的 U 盘，因此启动即枚举一次
+        RebuildTrayMenu();
+        _mainViewModel.RefreshDrives();
 
         Log.Info($"FluentUSB 已启动，背景={SettingsStore.Current.Backdrop}，系统={BackdropService.Capabilities.Description}");
 
@@ -168,6 +175,9 @@ public partial class App : Application
 
         foreach (var toast in _usbToasts)
             yield return toast;
+
+        foreach (var message in _messageWindows)
+            yield return message;
     }
 
     /// <summary>常驻程序兜底：记录 UI 线程 / 后台任务中未被处理的异常，避免进程无声退出。</summary>
@@ -322,17 +332,65 @@ public partial class App : Application
         }
     }
 
-    // 托盘左键：恢复主窗口
-    private void OnTrayIconClicked(object? sender, EventArgs e) => ShowMainWindow();
+    // 托盘左键：按设置执行（显示主窗口 / 打开设置 / 无操作）
+    private void OnTrayIconClicked(object? sender, EventArgs e)
+    {
+        switch (SettingsStore.Current.TrayClickAction)
+        {
+            case TrayClickAction.OpenSettings:
+                OpenSettings();
+                break;
+            case TrayClickAction.None:
+                break;
+            default:
+                ShowMainWindow();
+                break;
+        }
+    }
 
-    // 托盘菜单：显示主窗口
-    private void OnShowMainWindowClick(object? sender, EventArgs e) => ShowMainWindow();
+    /// <summary>
+    /// 重建托盘右键菜单：已连接的 U 盘以二级菜单列出，附容量信息与「打开 / 弹出」。
+    /// </summary>
+    private void RebuildTrayMenu()
+    {
+        var tray = TrayIcon.GetIcons(this)?.FirstOrDefault();
+        if (tray is null)
+            return;
 
-    // 托盘菜单：打开设置
-    private void OnSettingsMenuClick(object? sender, EventArgs e) => OpenSettings();
+        var menu = new NativeMenu();
+        menu.Items.Add(CreateMenuItem("显示主窗口", ShowMainWindow));
+        menu.Items.Add(CreateMenuItem("设置", OpenSettings));
 
-    // 托盘菜单：退出程序
-    private void OnExitClick(object? sender, EventArgs e)
+        if (_mainViewModel.DriveList.Count > 0)
+        {
+            menu.Items.Add(new NativeMenuItemSeparator());
+
+            foreach (var drive in _mainViewModel.DriveList)
+            {
+                var item = new NativeMenuItem($"{drive.DisplayName} ({drive.DriveLetter})");
+                var submenu = new NativeMenu();
+                submenu.Items.Add(new NativeMenuItem(drive.SizeSummary) { IsEnabled = false });
+                submenu.Items.Add(new NativeMenuItemSeparator());
+                submenu.Items.Add(CreateMenuItem("打开", () => OpenExplorer(drive.Drive)));
+                submenu.Items.Add(CreateMenuItem("弹出", () => _ = EjectDriveAsync(drive.Drive)));
+                item.Menu = submenu;
+                menu.Items.Add(item);
+            }
+        }
+
+        menu.Items.Add(new NativeMenuItemSeparator());
+        menu.Items.Add(CreateMenuItem("退出", ExitApplication));
+        tray.Menu = menu;
+    }
+
+    private static NativeMenuItem CreateMenuItem(string header, Action action)
+    {
+        var item = new NativeMenuItem(header);
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private void ExitApplication()
     {
         Log.Info("用户从托盘退出程序");
 
@@ -345,6 +403,50 @@ public partial class App : Application
                 _mainWindow.AllowRealClose = true;
             desktop.Shutdown();
         }
+    }
+
+    /// <summary>安全弹出 U 盘；失败时弹说明窗口（成功则等系统移除事件自动收敛界面）。</summary>
+    internal async Task EjectDriveAsync(UsbDriveInfo drive, Window? owner = null)
+    {
+        if (drive.IsDemo)
+        {
+            ShowMessage("示例 U 盘", "示例盘使用内置数据，不需要弹出。", owner);
+            return;
+        }
+
+        Log.Info($"请求安全弹出 {drive.DriveLetter}");
+
+        UsbEjectService.EjectResult result;
+        try
+        {
+            result = await Task.Run(() => UsbEjectService.TryEject(drive.DriveLetter));
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"弹出 {drive.DriveLetter} 失败", ex);
+            ShowMessage("无法弹出 U 盘", "弹出过程中出现异常，请稍后重试。", owner);
+            return;
+        }
+
+        Log.Info($"弹出 {drive.DriveLetter}：{result.Message}");
+
+        if (result.Success)
+            return;
+
+        ShowMessage("无法弹出 U 盘", result.Message,
+            owner ?? (_mainWindow is { IsVisible: true } ? _mainWindow : null));
+    }
+
+    internal void ShowMessage(string title, string message, Window? owner = null)
+    {
+        var window = new MessageWindow(title, message);
+        window.Closed += (_, _) => _messageWindows.Remove(window);
+        _messageWindows.Add(window);
+
+        if (owner is { IsVisible: true })
+            _ = window.ShowDialog(owner);
+        else
+            window.Show();
     }
 
     internal void ShowMainWindow()

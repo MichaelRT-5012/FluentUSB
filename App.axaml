@@ -197,20 +197,15 @@
         </Style>
     </Application.Styles>
 
-    <!-- 托盘图标：左键 Clicked 恢复主窗口，右键弹出菜单 -->
+    <!--
+        托盘图标：左键行为由设置决定，右键菜单在代码中按当前 U 盘动态生成
+        （见 App.RebuildTrayMenu，避免 XAML 静态菜单无法反映插拔）。
+    -->
     <TrayIcon.Icons>
         <TrayIcons>
             <TrayIcon Icon="/Assets/app.ico"
                       ToolTipText="FluentUSB"
-                      Clicked="OnTrayIconClicked">
-                <TrayIcon.Menu>
-                    <NativeMenu>
-                        <NativeMenuItem Header="设置" Click="OnSettingsMenuClick" />
-                        <NativeMenuItem Header="显示主窗口" Click="OnShowMainWindowClick" />
-                        <NativeMenuItem Header="退出" Click="OnExitClick" />
-                    </NativeMenu>
-                </TrayIcon.Menu>
-            </TrayIcon>
+                      Clicked="OnTrayIconClicked"/>
         </TrayIcons>
     </TrayIcon.Icons>
 </Application>

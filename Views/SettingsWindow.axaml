@@ -323,6 +323,33 @@
                                                 VerticalAlignment="Center" Click="OnRerunOobeClick"/>
                                     </Grid>
                                 </Border>
+
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <Image Width="16" Height="16" Source="/Assets/app-icon.png"
+                                           RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                    <TextBlock Text="托盘" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Image Width="20" Height="20" Source="/Assets/app-icon.png"
+                                               VerticalAlignment="Center"
+                                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="单击托盘图标" Classes="RowLabel"/>
+                                            <TextBlock Text="右键菜单不受影响" Classes="Caption"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="2" Width="160"
+                                                  SelectedIndex="{Binding TrayClickIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="显示主窗口"/>
+                                            <ComboBoxItem Content="打开设置"/>
+                                            <ComboBoxItem Content="无操作"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
                             </StackPanel>
 
                             <!-- 外观 -->
