@@ -132,7 +132,7 @@ internal static class SettingsStore
             settings.Theme = AppTheme.System;
 
         if (!Enum.IsDefined(settings.PopupPosition))
-            settings.PopupPosition = PopupCorner.BottomLeft;
+            settings.PopupPosition = PopupCorner.BottomRight;
 
         settings.SurfaceOpacity = Math.Clamp(settings.SurfaceOpacity, 0.4, 1.0);
         settings.ToastOpacity = Math.Clamp(settings.ToastOpacity, 0.4, 1.0);

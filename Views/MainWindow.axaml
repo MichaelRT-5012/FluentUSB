@@ -88,14 +88,9 @@
 
             <!-- 应用标识 + 监听状态 -->
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <Border Width="32" Height="32" CornerRadius="4"
-                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"
-                        VerticalAlignment="Center">
-                    <TextBlock Text="&#xE88E;"
-                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                               FontSize="16" Foreground="#FFFFFFFF"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
+                <Image Width="32" Height="32" VerticalAlignment="Center"
+                       Source="/Assets/app-icon.png"
+                       RenderOptions.BitmapInterpolationMode="HighQuality"/>
                 <StackPanel Grid.Column="1" Margin="12,0,0,0" Spacing="1" VerticalAlignment="Center">
                     <TextBlock Text="{Binding AppName}" Classes="SubtitleText"/>
                     <TextBlock Text="{Binding Subtitle}" Classes="Caption"/>

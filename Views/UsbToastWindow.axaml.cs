@@ -16,7 +16,7 @@ namespace FluentUSB.Views;
 /// <summary>
 /// U 盘插入提示弹窗：展示盘名/盘符/容量，点击一键打开。
 /// 倒计时结束自动关闭（鼠标悬停暂停倒计时）；
-/// 弹出位置与停留时长由设置页控制（默认屏幕左下角、8 秒）。
+/// 弹出位置与停留时长由设置页控制（默认屏幕右下角、8 秒）。
 /// </summary>
 public partial class UsbToastWindow : Window, IAppearanceHost
 {
@@ -45,7 +45,8 @@ public partial class UsbToastWindow : Window, IAppearanceHost
         var settings = SettingsStore.Current;
         _duration = TimeSpan.FromSeconds(settings.PopupDurationSeconds);
         _remaining = _duration;
-        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        // 约 60fps 刷新，倒计时条才不会看出台阶感
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _countdownTimer.Tick += OnCountdownTick;
 
         Opened += OnWindowOpened;

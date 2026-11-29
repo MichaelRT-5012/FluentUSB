@@ -76,7 +76,7 @@ public sealed class AppSettings
     public AppTheme Theme { get; set; } = AppTheme.System;
 
     /// <summary>插入弹窗停靠的角落。</summary>
-    public PopupCorner PopupPosition { get; set; } = PopupCorner.BottomLeft;
+    public PopupCorner PopupPosition { get; set; } = PopupCorner.BottomRight;
 
     /// <summary>弹窗与屏幕工作区边缘的距离（物理像素）。</summary>
     public int PopupMargin { get; set; } = 16;

@@ -93,14 +93,9 @@
             <!-- 步骤标题：欢迎页中间已有大图标与名称，这里不重复显示 -->
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="28,24,28,0"
                   IsVisible="{Binding NavVisible}">
-                <Border Width="40" Height="40" CornerRadius="6"
-                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"
-                        VerticalAlignment="Center">
-                    <TextBlock Text="&#xE88E;"
-                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                               FontSize="20" Foreground="#FFFFFFFF"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
+                <Image Width="40" Height="40" VerticalAlignment="Center"
+                       Source="/Assets/app-icon.png"
+                       RenderOptions.BitmapInterpolationMode="HighQuality"/>
                 <StackPanel Grid.Column="1" Margin="16,0,0,0" Spacing="2" VerticalAlignment="Center">
                     <TextBlock Text="{Binding StepTitle}" FontSize="24" FontWeight="SemiBold"/>
                     <TextBlock Text="{Binding StepDescription}" Classes="Caption"/>
@@ -117,14 +112,13 @@
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                             <Border x:Name="WelcomeIcon"
                                     Width="104" Height="104" CornerRadius="24"
-                                    Background="{DynamicResource SystemControlBackgroundAccentBrush}"
+                                    Background="Transparent"
                                     BoxShadow="0 12 32 0 #33000000"
                                     RenderTransformOrigin="50%,50%"
                                     HorizontalAlignment="Center">
-                                <TextBlock Text="&#xE88E;"
-                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                           FontSize="52" Foreground="#FFFFFFFF"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                <Image Width="104" Height="104"
+                                       Source="/Assets/app-icon.png"
+                                       RenderOptions.BitmapInterpolationMode="HighQuality"/>
                             </Border>
                             <TextBlock x:Name="WelcomeTitle" Text="FluentUSB"
                                        FontSize="36" FontWeight="SemiBold"

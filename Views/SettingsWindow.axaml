@@ -194,14 +194,9 @@
                     <!-- 应用标识：放在侧栏顶部，避免与系统标题栏文字重叠 -->
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10"
                                 Margin="12,0,0,10">
-                        <Border Width="18" Height="18" CornerRadius="3"
-                                Background="{DynamicResource SystemControlBackgroundAccentBrush}"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="&#xE88E;"
-                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                       FontSize="10" Foreground="#FFFFFFFF"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
+                        <Image Width="18" Height="18" VerticalAlignment="Center"
+                               Source="/Assets/app-icon.png"
+                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
                         <StackPanel Spacing="1" VerticalAlignment="Center">
                             <TextBlock Text="FluentUSB" FontSize="13" FontWeight="SemiBold"/>
                         </StackPanel>
@@ -571,13 +566,9 @@
                                 <Button x:Name="AboutAppCard" Classes="CardButton"
                                         Click="OnAboutAppCardClick">
                                     <Grid ColumnDefinitions="Auto,*">
-                                        <Border Width="44" Height="44" CornerRadius="4"
-                                                Background="{DynamicResource SystemControlBackgroundAccentBrush}">
-                                            <TextBlock Text="&#xE88E;"
-                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                       FontSize="22" Foreground="#FFFFFFFF"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
+                                        <Image Width="44" Height="44"
+                                               Source="/Assets/app-icon.png"
+                                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
                                         <StackPanel Grid.Column="1" Margin="16,0,0,0"
                                                     VerticalAlignment="Center" Spacing="2">
                                             <TextBlock Text="FluentUSB" FontSize="18" FontWeight="SemiBold"/>
