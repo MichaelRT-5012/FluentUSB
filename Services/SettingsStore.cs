@@ -32,6 +32,9 @@ internal static class SettingsStore
 
     public static AppSettings Current { get; private set; } = new();
 
+    /// <summary>本次启动前设置文件是否已存在（用于判断是否为全新安装）。</summary>
+    public static bool LoadedFromDisk { get; private set; }
+
     /// <summary>背景效果或主题发生变化（需要重新应用原生窗口效果）。</summary>
     public static event Action? AppearanceChanged;
 
@@ -48,7 +51,8 @@ internal static class SettingsStore
     {
         try
         {
-            if (File.Exists(FilePath))
+            LoadedFromDisk = File.Exists(FilePath);
+            if (LoadedFromDisk)
             {
                 var json = File.ReadAllText(FilePath);
                 Current = Sanitize(JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings());
@@ -93,6 +97,9 @@ internal static class SettingsStore
         ScheduleSave();
         ToastChanged?.Invoke();
     }
+
+    /// <summary>不影响当前界面的偏好项（如启动行为），只需落盘。</summary>
+    public static void NotifyGeneral() => ScheduleSave();
 
     /// <summary>立即写入磁盘（防抖定时器会先取消）。</summary>
     public static void SaveNow()

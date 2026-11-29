@@ -99,6 +99,9 @@ public partial class SettingsViewModel : ObservableObject
             BuildText = "未知";
         }
 
+        _startWithWindows = StartupService.IsEnabled;
+        _showMainWindowOnStartup = settings.ShowMainWindowOnStartup;
+        _showToastOnArrival = settings.ShowToastOnDriveArrival;
         _surfaceOpacityPercent = Math.Round(settings.SurfaceOpacity * 100);
         _toastOpacityPercent = Math.Round(settings.ToastOpacity * 100);
         _toastStyleIndex = (int)settings.ToastStyle;
@@ -116,23 +119,45 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>插入弹窗的可选背景效果（仅整窗式生效）。</summary>
     public ObservableCollection<BackdropOptionViewModel> ToastBackdropOptions { get; } = [];
 
-    /// <summary>侧边栏当前分类：0 外观 / 1 关于。</summary>
+    /// <summary>侧边栏当前分类：0 通用 / 1 外观 / 2 关于。</summary>
     [ObservableProperty]
-    private int _sectionIndex;
+    private int _sectionIndex = 1;
 
     /// <summary>「背景效果」卡片是否展开；默认收起，点击标题行后展开。</summary>
     [ObservableProperty]
     private bool _isBackdropExpanded;
 
-    public bool IsAppearanceSection => SectionIndex == 0;
+    /// <summary>是否随 Windows 登录自动启动（实际状态以注册表为准）。</summary>
+    [ObservableProperty]
+    private bool _startWithWindows;
 
-    public bool IsAboutSection => SectionIndex == 1;
+    /// <summary>启动时是否显示主窗口；关闭时仅保留托盘图标。</summary>
+    [ObservableProperty]
+    private bool _showMainWindowOnStartup;
 
-    public string SectionTitle => SectionIndex == 1 ? "关于" : "外观";
+    /// <summary>插入 U 盘时是否弹出提示卡片。</summary>
+    [ObservableProperty]
+    private bool _showToastOnArrival;
 
-    public string SectionDescription => SectionIndex == 1
-        ? "版本信息与运行环境"
-        : "窗口背景、主题与插入提示";
+    public bool IsGeneralSection => SectionIndex == 0;
+
+    public bool IsAppearanceSection => SectionIndex == 1;
+
+    public bool IsAboutSection => SectionIndex == 2;
+
+    public string SectionTitle => SectionIndex switch
+    {
+        0 => "通用",
+        2 => "关于",
+        _ => "外观",
+    };
+
+    public string SectionDescription => SectionIndex switch
+    {
+        0 => "启动方式与系统集成",
+        2 => "版本信息与运行环境",
+        _ => "窗口背景、主题与插入提示",
+    };
 
     public string VersionText { get; }
 
@@ -150,10 +175,47 @@ public partial class SettingsViewModel : ObservableObject
 
     partial void OnSectionIndexChanged(int value)
     {
+        OnPropertyChanged(nameof(IsGeneralSection));
         OnPropertyChanged(nameof(IsAppearanceSection));
         OnPropertyChanged(nameof(IsAboutSection));
         OnPropertyChanged(nameof(SectionTitle));
         OnPropertyChanged(nameof(SectionDescription));
+    }
+
+    partial void OnStartWithWindowsChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        if (StartupService.SetEnabled(value))
+        {
+            Log.Info(value ? "已开启开机自启" : "已关闭开机自启");
+            return;
+        }
+
+        // 注册表不可写：把开关拨回实际状态，避免界面与实际不一致
+        Log.Warn("修改开机自启失败，已回退开关状态");
+        _synchronizing = true;
+        StartWithWindows = !value;
+        _synchronizing = false;
+    }
+
+    partial void OnShowMainWindowOnStartupChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.ShowMainWindowOnStartup = value;
+        SettingsStore.NotifyGeneral();
+    }
+
+    partial void OnShowToastOnArrivalChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.ShowToastOnDriveArrival = value;
+        SettingsStore.NotifyToast();
     }
 
     /// <summary>窗口底色不透明度（40 ~ 100）。</summary>
@@ -261,13 +323,17 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.NotifyBehavior();
     }
 
+    /// <summary>切换到「通用」分类。</summary>
+    [RelayCommand]
+    private void ShowGeneral() => SectionIndex = 0;
+
     /// <summary>切换到「外观」分类。</summary>
     [RelayCommand]
-    private void ShowAppearance() => SectionIndex = 0;
+    private void ShowAppearance() => SectionIndex = 1;
 
     /// <summary>切换到「关于」分类。</summary>
     [RelayCommand]
-    private void ShowAbout() => SectionIndex = 1;
+    private void ShowAbout() => SectionIndex = 2;
 
     /// <summary>展开/收起「背景效果」选项列表。</summary>
     [RelayCommand]
@@ -281,12 +347,14 @@ public partial class SettingsViewModel : ObservableObject
         {
             Backdrop = BackdropService.Capabilities.PreferredDefault,
             ToastBackdrop = BackdropService.Capabilities.PreferredDefault,
+            ShowMainWindowOnStartup = SettingsStore.Current.ShowMainWindowOnStartup,
         };
 
         SettingsStore.Reset(defaults);
 
         _synchronizing = true;
         SurfaceOpacityPercent = Math.Round(defaults.SurfaceOpacity * 100);
+        ShowToastOnArrival = defaults.ShowToastOnDriveArrival;
         ToastStyleIndex = (int)defaults.ToastStyle;
         ToastOpacityPercent = Math.Round(defaults.ToastOpacity * 100);
         ThemeIndex = (int)defaults.Theme;

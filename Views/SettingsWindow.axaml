@@ -221,6 +221,15 @@
                             </Button>
 
                             <TextBlock Text="应用" Classes="NavGroup" Margin="8,14,0,4"/>
+                            <Button x:Name="NavGeneral" Classes="Nav"
+                                    Classes.selected="{Binding IsGeneralSection}"
+                                    Command="{Binding ShowGeneralCommand}">
+                                <Grid ColumnDefinitions="20,*" Margin="12,0,0,0">
+                                    <TextBlock Text="&#xE713;" Classes="NavIcon"/>
+                                    <TextBlock Grid.Column="1" Text="通用" FontSize="14"
+                                               Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Button>
                             <Button x:Name="NavAbout" Classes="Nav"
                                     Classes.selected="{Binding IsAboutSection}"
                                     Command="{Binding ShowAboutCommand}">
@@ -259,6 +268,67 @@
                     <ScrollViewer x:Name="ContentScroller" Grid.Row="1"
                                   VerticalScrollBarVisibility="Auto" Margin="12,4,18,0">
                         <Panel>
+
+                            <!-- 通用 -->
+                            <StackPanel x:Name="GeneralSection" Classes="settings-container"
+                                        Margin="0,0,10,12" IsVisible="False"
+                                        controls:IntroAnimation.Enabled="True">
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE7E8;" Classes="GroupIcon"/>
+                                    <TextBlock Text="启动" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE7E8;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="开机自启" Classes="RowLabel"/>
+                                            <TextBlock Text="登录 Windows 后自动在托盘运行"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE8A7;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="启动时显示主窗口" Classes="RowLabel"/>
+                                            <TextBlock Text="关闭时启动后仅保留托盘图标"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding ShowMainWindowOnStartup, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE897;" Classes="GroupIcon"/>
+                                    <TextBlock Text="引导" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE897;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="重新运行首次引导" Classes="RowLabel"/>
+                                            <TextBlock Text="重新查看欢迎页与基础设置" Classes="Caption"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="运行" Padding="12,4" FontSize="13"
+                                                VerticalAlignment="Center" Click="OnRerunOobeClick"/>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
 
                             <!-- 外观 -->
                             <StackPanel x:Name="AppearanceSection" Classes="settings-container"
@@ -364,6 +434,22 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xEA8F;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="插入时显示提示" Classes="RowLabel"/>
+                                            <TextBlock Text="关闭后仍会出现在主窗口列表"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding ShowToastOnArrival, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0"
+                                        IsEnabled="{Binding ShowToastOnArrival}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
                                         <TextBlock Text="&#xE7C4;" Classes="RowIcon"/>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
@@ -385,7 +471,8 @@
                                 </Border>
 
                                 <Border Classes="RowCard" Margin="0,4,0,0"
-                                        IsVisible="{Binding ToastBackdropVisible}" Padding="0" ClipToBounds="True">
+                                        IsVisible="{Binding ToastBackdropVisible}" Padding="0" ClipToBounds="True"
+                                        IsEnabled="{Binding ShowToastOnArrival}">
                                     <StackPanel>
                                         <Grid ColumnDefinitions="Auto,*" Margin="16,12">
                                             <TextBlock Text="&#xE790;" Classes="RowIcon"/>
@@ -420,7 +507,8 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                <Border Classes="RowCard" Margin="0,4,0,0"
+                                        IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <TextBlock Text="&#xE706;" Classes="RowIcon"/>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
@@ -438,7 +526,8 @@
                                     </Grid>
                                 </Border>
 
-                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                <Border Classes="RowCard" Margin="0,4,0,0"
+                                        IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <TextBlock Text="&#xE707;" Classes="RowIcon"/>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
@@ -456,7 +545,8 @@
                                     </Grid>
                                 </Border>
 
-                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                <Border Classes="RowCard" Margin="0,4,0,0"
+                                        IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <TextBlock Text="&#xE823;" Classes="RowIcon"/>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"

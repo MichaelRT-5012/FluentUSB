@@ -27,6 +27,7 @@ public partial class App : Application
     private MainWindowViewModel _mainViewModel = new();
     private MainWindow? _mainWindow;
     private SettingsWindow? _settingsWindow;
+    private OobeWindow? _oobeWindow;
     private InstanceConflictWindow? _conflictWindow;
     private UsbDeviceMonitor? _usbMonitor;
 
@@ -61,6 +62,10 @@ public partial class App : Application
 
             // 启动时不显示主窗口，只保留托盘图标；主窗口在首次需要时创建
             HandleStartupArguments(desktop);
+
+            // 全新安装（没有历史设置文件）且无启动参数时，自动弹出初次引导
+            if (!SettingsStore.LoadedFromDisk && (desktop.Args?.Length ?? 0) == 0)
+                OpenOobe();
         }
 
         // 主窗口显示时才会刷新列表，这里不再重复枚举一次驱动器
@@ -72,23 +77,33 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 启动参数：--show 打开主窗口，--settings 打开设置窗口，--demo 注入示例 U 盘
-    /// （便于排障与脚本化验证）。
+    /// 启动参数：--show 打开主窗口，--settings 打开设置窗口，--oobe 打开初次引导，
+    /// --demo 注入示例 U 盘（便于排障与脚本化验证）。
     /// </summary>
     private void HandleStartupArguments(IClassicDesktopStyleApplicationLifetime desktop)
     {
         var args = desktop.Args ?? [];
 
-        if (args.Contains("--demo", StringComparer.OrdinalIgnoreCase))
-        {
+        var demo = args.Contains("--demo", StringComparer.OrdinalIgnoreCase);
+        var explicitShow = args.Contains("--show", StringComparer.OrdinalIgnoreCase);
+        var explicitSettings = args.Contains("--settings", StringComparer.OrdinalIgnoreCase);
+        var explicitOobe = args.Contains("--oobe", StringComparer.OrdinalIgnoreCase);
+
+        if (demo)
             _mainViewModel.AddDrive(DemoDriveCatalog.Drive);
-            ShowMainWindow();
+
+        // 显式要求重看引导时只打开引导窗口
+        if (explicitOobe)
+        {
+            OpenOobe();
+            return;
         }
 
-        if (args.Contains("--show", StringComparer.OrdinalIgnoreCase))
+        // 显式参数优先；都没有时按设置决定是否显示主窗口（默认仅托盘）
+        if (explicitShow || demo || (!explicitSettings && SettingsStore.Current.ShowMainWindowOnStartup))
             ShowMainWindow();
 
-        if (args.Contains("--settings", StringComparer.OrdinalIgnoreCase))
+        if (explicitSettings)
             OpenSettings();
     }
 
@@ -142,6 +157,9 @@ public partial class App : Application
         if (_settingsWindow is not null)
             yield return _settingsWindow;
 
+        if (_oobeWindow is not null)
+            yield return _oobeWindow;
+
         if (_conflictWindow is not null)
             yield return _conflictWindow;
 
@@ -191,6 +209,10 @@ public partial class App : Application
     private void OnUsbDriveArrived(UsbDriveInfo drive)
     {
         _mainViewModel.AddDrive(drive);
+
+        // 用户关闭了插入提示：只更新主窗口列表
+        if (!SettingsStore.Current.ShowToastOnDriveArrival)
+            return;
 
         // 同一盘符若已有提示窗（例如快速重插），先收起旧的
         foreach (var existing in _usbToasts.Where(t => t.DriveLetter == drive.DriveLetter).ToArray())
@@ -359,6 +381,27 @@ public partial class App : Application
         var window = new FileExplorerWindow(drive);
         window.Closed += (_, _) => _explorerWindows.Remove(drive.DriveLetter);
         _explorerWindows[drive.DriveLetter] = window;
+
+        window.Show();
+        window.Activate();
+    }
+
+    /// <summary>打开初次引导窗口（全新安装自动弹出，托盘菜单与 --oobe 也可重新打开）。</summary>
+    internal void OpenOobe()
+    {
+        if (_oobeWindow is not null)
+        {
+            if (!_oobeWindow.IsVisible)
+                _oobeWindow.Show();
+
+            _oobeWindow.WindowState = WindowState.Normal;
+            _oobeWindow.Activate();
+            return;
+        }
+
+        var window = new OobeWindow { DataContext = new OobeViewModel() };
+        window.Closed += (_, _) => _oobeWindow = null;
+        _oobeWindow = window;
 
         window.Show();
         window.Activate();

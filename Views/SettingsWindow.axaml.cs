@@ -38,7 +38,12 @@ public partial class SettingsWindow : Window, IAppearanceHost
         NavIndicator.RenderTransform = _indicatorTransform;
         _indicatorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _indicatorTimer.Tick += OnIndicatorTick;
-        Closed += (_, _) => _indicatorTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _indicatorTimer.Stop();
+            // 设置页关闭后不再留下预览弹窗
+            _previewToast?.Dismiss();
+        };
 
         Opened += (_, _) =>
         {
@@ -87,8 +92,11 @@ public partial class SettingsWindow : Window, IAppearanceHost
         if (from == to)
             return;
 
-        var outgoing = from == 1 ? AboutSection : AppearanceSection;
-        var incoming = to == 1 ? AboutSection : AppearanceSection;
+        var outgoing = SectionPanel(from);
+        var incoming = SectionPanel(to);
+
+        if (ReferenceEquals(outgoing, incoming))
+            return;
 
         ContentScroller.Offset = default;
 
@@ -115,6 +123,22 @@ public partial class SettingsWindow : Window, IAppearanceHost
         }, TaskScheduler.Default);
     }
 
+    /// <summary>分类序号对应的内容面板：0 通用 / 1 外观 / 2 关于。</summary>
+    private StackPanel SectionPanel(int index) => index switch
+    {
+        0 => GeneralSection,
+        1 => AppearanceSection,
+        _ => AboutSection,
+    };
+
+    /// <summary>分类序号对应的导航按钮。</summary>
+    private Button NavButton(int index) => index switch
+    {
+        0 => NavGeneral,
+        1 => NavAppearance,
+        _ => NavAbout,
+    };
+
     /// <summary>分类面板的淡出过渡只挂一次。</summary>
     private static void EnsureFade(Control panel)
     {
@@ -134,7 +158,7 @@ public partial class SettingsWindow : Window, IAppearanceHost
     /// <summary>把选中指示条滑到当前分类（弹簧阻尼，带一点回弹）。</summary>
     private void MoveIndicatorToCurrent(bool immediate)
     {
-        var target = (_viewModel?.SectionIndex ?? 0) == 1 ? NavAbout : NavAppearance;
+        var target = NavButton(_viewModel?.SectionIndex ?? 1);
 
         // 按实际布局取目标项中心，导航项之间插入分组标题也不会错位
         var center = target.TranslatePoint(new Point(0, target.Bounds.Height / 2), NavLayer)?.Y ?? 0;
@@ -228,6 +252,9 @@ public partial class SettingsWindow : Window, IAppearanceHost
         _aboutCardClicks = 0;
         BuildTimeRow.IsVisible = true;
     }
+
+    private void OnRerunOobeClick(object? sender, RoutedEventArgs e) =>
+        (Application.Current as App)?.OpenOobe();
 
     private void OnOpenSettingsFolderClick(object? sender, RoutedEventArgs e) =>
         OpenFolder((DataContext as SettingsViewModel)?.SettingsFolderPath);

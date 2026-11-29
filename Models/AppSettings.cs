@@ -83,4 +83,10 @@ public sealed class AppSettings
 
     /// <summary>弹窗自动关闭时长（秒）；鼠标悬停时暂停倒计时。</summary>
     public double PopupDurationSeconds { get; set; } = 8;
+
+    /// <summary>启动时是否显示主窗口；关闭时仅保留托盘图标。</summary>
+    public bool ShowMainWindowOnStartup { get; set; }
+
+    /// <summary>插入 U 盘时是否弹出提示卡片。</summary>
+    public bool ShowToastOnDriveArrival { get; set; } = true;
 }
