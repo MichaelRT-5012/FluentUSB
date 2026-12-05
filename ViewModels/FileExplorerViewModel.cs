@@ -756,10 +756,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         private TimeSpan _lastReport = TimeSpan.Zero;
         private TimeSpan _lastSpeedTick = TimeSpan.Zero;
         private long _lastSpeedBytes;
-        private int _lastSpeedItems;
         private double _bytesPerSecond;
-        private double _itemsPerSecond;
-        private double _lastPercent;
 
         public OperationReporter(IProgress<FileOperationProgress> progress) => _progress = progress;
 
@@ -772,15 +769,9 @@ public partial class FileExplorerViewModel : ViewModelBase
             var speedWindow = now - _lastSpeedTick;
             if (speedWindow.TotalMilliseconds >= 200)
             {
-                var seconds = speedWindow.TotalSeconds;
-                var instantBytes = (doneBytes - _lastSpeedBytes) / seconds;
-                var instantItems = (doneItems - _lastSpeedItems) / seconds;
-
-                _bytesPerSecond = _bytesPerSecond <= 0 ? instantBytes : _bytesPerSecond * 0.6 + instantBytes * 0.4;
-                _itemsPerSecond = _itemsPerSecond <= 0 ? instantItems : _itemsPerSecond * 0.6 + instantItems * 0.4;
-
+                var instant = (doneBytes - _lastSpeedBytes) / speedWindow.TotalSeconds;
+                _bytesPerSecond = _bytesPerSecond <= 0 ? instant : _bytesPerSecond * 0.6 + instant * 0.4;
                 _lastSpeedBytes = doneBytes;
-                _lastSpeedItems = doneItems;
                 _lastSpeedTick = now;
             }
 
@@ -790,40 +781,36 @@ public partial class FileExplorerViewModel : ViewModelBase
 
             _lastReport = now;
 
-            var estimated = EstimatePercent(doneBytes, totalBytes, doneItems, totalItems);
+            var percent = EstimatePercent(doneBytes, totalBytes, doneItems, totalItems);
 
-            // 未真正完成前不显示 100%，避免速度波动让估算提前打满
+            // 未真正完成前最多显示 99%：既避免四舍五入提前显示 100%，也保留收尾空间
             if (doneBytes < totalBytes || doneItems < totalItems)
-                estimated = Math.Min(estimated, 99);
+                percent = Math.Min(percent, 99);
 
-            // 进度只能前进：速度样本切换时估算值可能回落，取历史最大值
-            _lastPercent = Math.Clamp(Math.Max(_lastPercent, estimated), 0, 100);
-
-            _progress.Report(new FileOperationProgress(_lastPercent, detail, doneItems, totalItems,
+            _progress.Report(new FileOperationProgress(percent, detail, doneItems, totalItems,
                 doneBytes, totalBytes, _bytesPerSecond));
         }
 
         /// <summary>
-        /// 按「字节耗时 + 项目耗时」估算进度：
-        /// 海量小文件时单文件开销占主导，大文件时字节量占主导，
-        /// 两者权重随实测的字节速度与项目速度动态变化，避免只看字节导致小文件阶段几乎不动。
+        /// 把「每个文件的固定开销」折算成等效字节，与真实字节数一起作为工作量。
+        /// 小文件多时条目开销占主导，进度不会被少量字节拖住；
+        /// 大文件为主时字节量占主导，进度随写入平滑前进。
+        /// 与按「实时条目速度」加权相比，这个模型不会在复制单个大文件期间
+        /// 因为条目速度降为零而把剩余工作量无限放大，从而避免长时间卡在 99%。
         /// </summary>
-        private double EstimatePercent(long doneBytes, long totalBytes, int doneItems, int totalItems)
+        private static double EstimatePercent(long doneBytes, long totalBytes, int doneItems, int totalItems)
         {
-            if (totalItems <= 0)
-                return totalBytes > 0 ? doneBytes * 100.0 / totalBytes : 0;
-
-            var secPerByte = _bytesPerSecond > 0 ? 1 / _bytesPerSecond : 0;
-            var secPerItem = _itemsPerSecond > 0 ? 1 / _itemsPerSecond : 0;
-
-            var doneWork = doneBytes * secPerByte + doneItems * secPerItem;
-            var totalWork = totalBytes * secPerByte + totalItems * secPerItem;
-
+            var totalWork = totalBytes + (long)totalItems * PerItemOverheadBytes;
             if (totalWork <= 0)
-                return totalBytes > 0 ? doneBytes * 100.0 / totalBytes : 0;
+                return 0;
 
-            return doneWork / totalWork * 100;
+            var doneWork = doneBytes + (long)doneItems * PerItemOverheadBytes;
+            return Math.Clamp(doneWork * 100.0 / totalWork, 0, 100);
         }
+
+        // 每个文件除内容以外的固定开销（创建、关闭刷新、时间戳等）折算成等效字节。
+        // 取值约等于 USB 写入速度下数毫秒的耗时，用于在字节量与小文件数之间取得平衡。
+        private const long PerItemOverheadBytes = 256 * 1024;
     }
 
     private (int Succeeded, int Failed) ExecutePaste(IReadOnlyList<PastePlan> plans, string targetDirectory, bool isCut,
