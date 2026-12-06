@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Avalonia;
 using CommunityToolkit.Mvvm.Input;
@@ -10,7 +11,29 @@ public partial class UsbDriveViewModel : ViewModelBase
 {
     public UsbDriveViewModel(UsbDriveInfo drive) => Drive = drive;
 
-    public UsbDriveInfo Drive { get; }
+    public UsbDriveInfo Drive { get; private set; }
+
+    /// <summary>
+    /// 更新卷信息快照，返回卷标/文件系统/总容量是否发生变化。
+    /// 仅可用空间变化时也刷新界面，但不视为需要重建托盘与文件浏览器的“身份”变化。
+    /// </summary>
+    public bool Update(UsbDriveInfo drive)
+    {
+        if (Drive == drive)
+            return false;
+
+        var identityChanged =
+            !string.Equals(Drive.VolumeLabel, drive.VolumeLabel, StringComparison.Ordinal) ||
+            !string.Equals(Drive.DriveFormat, drive.DriveFormat, StringComparison.OrdinalIgnoreCase) ||
+            Drive.TotalSize != drive.TotalSize;
+
+        Drive = drive;
+        OnPropertyChanged(nameof(Drive));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(SizeSummary));
+        OnPropertyChanged(nameof(FormatText));
+        return identityChanged;
+    }
 
     public string DisplayName => Drive.DisplayName;
 

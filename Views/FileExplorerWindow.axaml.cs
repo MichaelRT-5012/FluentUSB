@@ -146,6 +146,13 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     public Border? SurfaceHost => Surface;
 
+    /// <summary>卷标/文件系统/容量变化后同步窗口标题与文件列表。</summary>
+    public void UpdateDriveInfo(UsbDriveInfo drive)
+    {
+        Title = $"{drive.DisplayName} - FluentUSB";
+        _viewModel.UpdateDriveInfo(drive);
+    }
+
     // ---------- 文件行交互 ----------
 
     private void OnRowPressed(object? sender, PointerPressedEventArgs e)

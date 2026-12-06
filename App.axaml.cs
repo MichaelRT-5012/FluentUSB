@@ -59,6 +59,8 @@ public partial class App : Application
 
         // 托盘菜单里的 U 盘列表随主窗口列表一起更新
         _mainViewModel.DrivesChanged += RebuildTrayMenu;
+        // 卷标/格式化后同步已打开的内建文件浏览器
+        _mainViewModel.DriveUpdated += OnDriveUpdated;
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -234,6 +236,13 @@ public partial class App : Application
         _usbToasts.Add(toast);
         LayoutToasts();
         toast.Show();
+    }
+
+    // 卷标/文件系统变化：同步已打开的文件浏览器
+    private void OnDriveUpdated(UsbDriveInfo drive)
+    {
+        if (_explorerWindows.TryGetValue(drive.DriveLetter, out var window))
+            window.UpdateDriveInfo(drive);
     }
 
     // U 盘拔出：收起对应提示窗与文件浏览器，并从主窗口列表移除

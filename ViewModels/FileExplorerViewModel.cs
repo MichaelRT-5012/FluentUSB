@@ -76,7 +76,35 @@ public partial class FileExplorerViewModel : ViewModelBase
     /// <summary>列表重建完成，参数说明本次重建的原因。</summary>
     public event Action<FileListChangeKind>? Rebuilt;
 
-    public UsbDriveInfo Drive { get; }
+    public UsbDriveInfo Drive { get; private set; }
+
+    /// <summary>
+    /// 卷标/文件系统/容量变化后同步显示信息；若发生格式化（文件系统或总容量变化），
+    /// 当前路径可能已失效，回到根目录重新加载。
+    /// </summary>
+    public void UpdateDriveInfo(UsbDriveInfo drive)
+    {
+        if (Drive == drive)
+            return;
+
+        var rootChanged =
+            !string.Equals(Drive.DriveFormat, drive.DriveFormat, StringComparison.OrdinalIgnoreCase) ||
+            Drive.TotalSize != drive.TotalSize;
+
+        Drive = drive;
+        OnPropertyChanged(nameof(Drive));
+        OnPropertyChanged(nameof(DriveName));
+        OnPropertyChanged(nameof(DriveLetter));
+
+        if (!rootChanged)
+            return;
+
+        _backHistory.Clear();
+        _collapsedGroups.Clear();
+        _currentPath = drive.RootPath;
+        LoadDirectory(FileListChangeKind.Navigation);
+        RaiseNavigationStates();
+    }
 
     public string DriveName => Drive.DisplayName;
 

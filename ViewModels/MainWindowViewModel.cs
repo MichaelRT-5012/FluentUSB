@@ -25,6 +25,19 @@ public partial class MainWindowViewModel : ViewModelBase
     /// <summary>列表变化（新增/移除/刷新）时触发，供托盘菜单同步。</summary>
     public event Action? DrivesChanged;
 
+    /// <summary>卷标、文件系统或容量变化时触发，供已打开的文件浏览器同步。</summary>
+    public event Action<UsbDriveInfo>? DriveUpdated;
+
+    // 已连接期间低频刷新卷信息（格式化/改名不会产生插拔事件）
+    private readonly DispatcherTimer _metadataTimer;
+    private bool _isRefreshing;
+
+    public MainWindowViewModel()
+    {
+        _metadataTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        _metadataTimer.Tick += (_, _) => _ = RefreshKnownDriveInfoAsync();
+    }
+
     /// <summary>有 U 盘时显示列表，否则显示空状态。</summary>
     [ObservableProperty]
     private bool _hasDrives;
@@ -77,32 +90,100 @@ public partial class MainWindowViewModel : ViewModelBase
 
     private async Task RefreshDrivesAsync()
     {
+        if (_isRefreshing)
+            return;
+
+        _isRefreshing = true;
         try
         {
             var drives = await Task.Run(UsbDriveProbe.EnumerateReadyUsbDrives);
-            Dispatcher.UIThread.Post(() =>
-            {
-                // 只补齐缺失的盘；拔出由 UsbDeviceMonitor 事件负责移除，
-                // 不能在此删除，否则会误删"枚举开始后刚插入"的盘
-                foreach (var drive in drives)
-                {
-                    if (DriveList.All(v => v.DriveLetter != drive.DriveLetter))
-                        DriveList.Add(new UsbDriveViewModel(drive));
-                }
-
-                UpdateState();
-            });
+            Dispatcher.UIThread.Post(() => ApplyDriveSnapshots(drives));
         }
         catch (Exception ex)
         {
             Log.Error("刷新已连接 U 盘失败", ex);
         }
+        finally
+        {
+            _isRefreshing = false;
+        }
+    }
+
+    /// <summary>只重新读取已在列表中的盘符，避免每几秒枚举全部磁盘。</summary>
+    private async Task RefreshKnownDriveInfoAsync()
+    {
+        if (_isRefreshing)
+            return;
+
+        var letters = DriveList
+            .Where(v => !v.Drive.IsDemo)
+            .Select(v => v.DriveLetter[0])
+            .ToArray();
+        if (letters.Length == 0)
+            return;
+
+        _isRefreshing = true;
+        try
+        {
+            var drives = await Task.Run(() => letters
+                .Select(UsbDriveProbe.Probe)
+                .Select(result => result.Drive)
+                .OfType<UsbDriveInfo>()
+                .ToArray());
+
+            Dispatcher.UIThread.Post(() => ApplyDriveSnapshots(drives));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("刷新 U 盘卷信息失败", ex);
+        }
+        finally
+        {
+            _isRefreshing = false;
+        }
+    }
+
+    private void ApplyDriveSnapshots(UsbDriveInfo[] drives)
+    {
+        var changed = false;
+
+        foreach (var drive in drives)
+        {
+            var existing = DriveList.FirstOrDefault(d => d.DriveLetter == drive.DriveLetter);
+            if (existing is null)
+            {
+                // 只补齐缺失的盘；拔出由 UsbDeviceMonitor 事件负责移除
+                DriveList.Add(new UsbDriveViewModel(drive));
+                changed = true;
+            }
+            else if (existing.Update(drive))
+            {
+                // 卷标/文件系统/总容量变化：通知托盘与已打开的文件浏览器
+                DriveUpdated?.Invoke(drive);
+                changed = true;
+            }
+        }
+
+        if (changed)
+            UpdateState();
     }
 
     private void UpdateState()
     {
         HasDrives = DriveList.Count > 0;
         OnPropertyChanged(nameof(StatusText));
+
+        // 有 U 盘时才轮询卷信息；全部移除后停掉，避免无谓唤醒磁盘
+        if (DriveList.Count > 0)
+        {
+            if (!_metadataTimer.IsEnabled)
+                _metadataTimer.Start();
+        }
+        else
+        {
+            _metadataTimer.Stop();
+        }
+
         DrivesChanged?.Invoke();
     }
 }
