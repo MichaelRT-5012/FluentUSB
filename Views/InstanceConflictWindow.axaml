@@ -17,7 +17,7 @@
         TextOptions.TextRenderingMode="Antialias">
 
     <Border x:Name="Surface"
-            Background="{DynamicResource WindowSurfaceBrush}"
+            Background="Transparent"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             Padding="24">

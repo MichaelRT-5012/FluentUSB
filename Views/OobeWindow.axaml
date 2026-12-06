@@ -85,7 +85,7 @@
     </Window.Styles>
 
     <Border x:Name="Surface"
-            Background="{DynamicResource WindowSurfaceBrush}"
+            Background="Transparent"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1">
         <Grid RowDefinitions="Auto,*,Auto">

@@ -68,7 +68,7 @@
 
     <!-- 外层留 8px 给阴影，避免被窗口边界裁掉 -->
     <Border x:Name="RootCard" Margin="8" CornerRadius="8"
-            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            Background="Transparent"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             BoxShadow="0 8 24 -8 #66000000">

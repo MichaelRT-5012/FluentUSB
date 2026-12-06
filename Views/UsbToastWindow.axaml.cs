@@ -38,6 +38,9 @@ public partial class UsbToastWindow : Window, IAppearanceHost
     {
         InitializeComponent();
 
+        // 卡片底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
+        BackdropService.ApplySurface(this);
+
         DataContext = new UsbDriveViewModel(drive);
         DriveLetter = drive.DriveLetter;
         _preview = preview;

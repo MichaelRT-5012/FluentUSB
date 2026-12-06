@@ -35,6 +35,9 @@ public partial class SettingsWindow : Window, IAppearanceHost
     {
         InitializeComponent();
 
+        // 底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
+        BackdropService.ApplySurface(this);
+
         NavIndicator.RenderTransform = _indicatorTransform;
         _indicatorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _indicatorTimer.Tick += OnIndicatorTick;

@@ -1,0 +1,5 @@
+root = true
+
+# 统一使用 UTF-8（不带 BOM），避免编辑器/工具在保存时重复叠加 BOM 导致 XAML 解析失败
+[*]
+charset = utf-8

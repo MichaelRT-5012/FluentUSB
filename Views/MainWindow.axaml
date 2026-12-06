@@ -82,7 +82,7 @@
     </Window.Styles>
 
     <!-- 卡片底色叠在系统背景效果之上：避免壁纸背景下文字看不清 -->
-    <Border x:Name="Surface" Background="{DynamicResource WindowSurfaceBrush}">
+    <Border x:Name="Surface" Background="Transparent">
         <Grid RowDefinitions="Auto,Auto,*" Margin="20,18,20,14"
               controls:IntroAnimation.Enabled="True">
 
