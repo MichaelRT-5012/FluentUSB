@@ -109,6 +109,14 @@
                                    Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Button>
+                    <Button Classes="IconOnly" ToolTip.Tip="打开系统位置"
+                            Click="OnOpenSystemLocationClick">
+                        <TextBlock Text="&#xE8B7;"
+                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="14"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Button>
                     <Button Classes="IconOnly" ToolTip.Tip="设置" Click="OnSettingsClick">
                         <TextBlock Text="&#xE713;"
                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"

@@ -8,6 +8,7 @@ using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using FluentUSB.Controls;
 using FluentUSB.Models;
@@ -258,6 +259,36 @@ public partial class SettingsWindow : Window, IAppearanceHost
 
     private void OnRerunOobeClick(object? sender, RoutedEventArgs e) =>
         (Application.Current as App)?.OpenOobe();
+
+    private async void OnPickSystemLocationClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SettingsViewModel viewModel)
+            return;
+
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null)
+            return;
+
+        try
+        {
+            var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "选择系统位置",
+                AllowMultiple = false,
+            });
+
+            if (folders.Count == 0)
+                return;
+
+            var path = folders[0].TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path))
+                viewModel.SystemLocationPath = path;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("选择系统位置失败", ex);
+        }
+    }
 
     private void OnOpenSettingsFolderClick(object? sender, RoutedEventArgs e) =>
         OpenFolder((DataContext as SettingsViewModel)?.SettingsFolderPath);

@@ -11,6 +11,7 @@ using FluentUSB.Views;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Versioning;
@@ -549,6 +550,54 @@ public partial class App : Application
 
         // 打开窗口时校正一次列表，避免漏收事件或启动时盘尚未就绪
         _mainViewModel.RefreshDrives();
+    }
+
+    /// <summary>当前已连接的真实 U 盘快照（不含示例盘）。</summary>
+    internal IReadOnlyList<UsbDriveInfo> GetConnectedUsbDrives() =>
+        _mainViewModel.DriveList
+            .Where(vm => !vm.Drive.IsDemo)
+            .Select(vm => vm.Drive)
+            .ToList();
+
+    private const string SystemLocationExplorerKey = "__SYSTEM_LOCATION__";
+
+    /// <summary>打开设置中的「系统位置」；同一窗口只保留一个实例。</summary>
+    internal void OpenSystemLocation()
+    {
+        var path = SettingsStore.Current.SystemLocationPath;
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        {
+            ShowMessage("无法打开系统位置", "设置中的系统位置不存在，请在设置中重新选择文件夹。", _mainWindow);
+            return;
+        }
+
+        if (_explorerWindows.TryGetValue(SystemLocationExplorerKey, out var existing))
+        {
+            if (string.Equals(existing.RootPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!existing.IsVisible)
+                    existing.Show();
+
+                existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            _explorerWindows.Remove(SystemLocationExplorerKey);
+            existing.Close();
+        }
+
+        var window = new FileExplorerWindow(path);
+        window.Closed += (_, _) =>
+        {
+            if (_explorerWindows.TryGetValue(SystemLocationExplorerKey, out var current)
+                && ReferenceEquals(current, window))
+                _explorerWindows.Remove(SystemLocationExplorerKey);
+        };
+        _explorerWindows[SystemLocationExplorerKey] = window;
+
+        window.Show();
+        window.Activate();
     }
 
     /// <summary>

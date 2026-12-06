@@ -307,6 +307,29 @@
                                 <Border Classes="SectionDivider"/>
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE8B7;" Classes="GroupIcon"/>
+                                    <TextBlock Text="文件" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE8B7;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="系统位置" Classes="RowLabel"/>
+                                            <TextBlock Text="{Binding SystemLocationPath}" Classes="Caption"
+                                                       MaxWidth="360" TextTrimming="CharacterEllipsis"
+                                                       ToolTip.Tip="{Binding SystemLocationPath}"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="选择文件夹" Padding="12,4"
+                                                FontSize="13" VerticalAlignment="Center"
+                                                Click="OnPickSystemLocationClick"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
                                     <TextBlock Text="&#xE897;" Classes="GroupIcon"/>
                                     <TextBlock Text="引导" Classes="GroupHeader"/>
                                 </StackPanel>
