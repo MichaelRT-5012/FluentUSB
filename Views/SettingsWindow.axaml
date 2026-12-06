@@ -345,6 +345,7 @@
                                         <ComboBox Grid.Column="2" Width="160"
                                                   SelectedIndex="{Binding TrayClickIndex, Mode=TwoWay}">
                                             <ComboBoxItem Content="显示主窗口"/>
+                                            <ComboBoxItem Content="打开托盘菜单"/>
                                             <ComboBoxItem Content="打开设置"/>
                                             <ComboBoxItem Content="无操作"/>
                                         </ComboBox>

@@ -12,6 +12,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
 
@@ -238,6 +239,9 @@ public partial class App : Application
     // U 盘拔出：收起对应提示窗与文件浏览器，并从主窗口列表移除
     private void OnUsbDriveRemoved(string driveLetter)
     {
+        // 主动弹出后系统移除事件可能缺失，这里同步监听器状态，保证同盘符能再次被识别
+        _usbMonitor?.ForgetDrive(driveLetter);
+
         _mainViewModel.RemoveDrive(driveLetter);
 
         var toast = _usbToasts.FirstOrDefault(t => t.DriveLetter == driveLetter);
@@ -332,11 +336,14 @@ public partial class App : Application
         }
     }
 
-    // 托盘左键：按设置执行（显示主窗口 / 打开设置 / 无操作）
+    // 托盘左键：按设置执行（显示主窗口 / 打开托盘菜单 / 打开设置 / 无操作）
     private void OnTrayIconClicked(object? sender, EventArgs e)
     {
         switch (SettingsStore.Current.TrayClickAction)
         {
+            case TrayClickAction.OpenTrayMenu:
+                OpenTrayMenu();
+                break;
             case TrayClickAction.OpenSettings:
                 OpenSettings();
                 break;
@@ -349,7 +356,49 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 重建托盘右键菜单：已连接的 U 盘以二级菜单列出，附容量信息与「打开 / 弹出」。
+    /// 左键打开托盘菜单：复用 Avalonia Win32 托盘实现里右键菜单的弹出逻辑。
+    /// 该入口未公开，反射失败时退回到显示主窗口，避免左键无响应。
+    /// </summary>
+    private void OpenTrayMenu()
+    {
+        var tray = TrayIcon.GetIcons(this)?.FirstOrDefault();
+        if (tray is not null && TryShowTrayMenu(tray))
+            return;
+
+        ShowMainWindow();
+    }
+
+    private static bool TryShowTrayMenu(TrayIcon tray)
+    {
+        try
+        {
+            var trayType = typeof(TrayIcon);
+            var impl = trayType
+                .GetProperty("Impl", BindingFlags.Instance | BindingFlags.NonPublic)?
+                .GetValue(tray)
+                ?? trayType.GetField("_impl", BindingFlags.Instance | BindingFlags.NonPublic)?
+                    .GetValue(tray);
+
+            var showMenu = impl?.GetType().GetMethod(
+                "OnRightClicked", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (impl is null || showMenu is null)
+            {
+                Log.Error("打开托盘菜单失败：未找到 Avalonia 托盘菜单入口");
+                return false;
+            }
+
+            showMenu.Invoke(impl, null);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("打开托盘菜单失败", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 重建托盘右键菜单：每个 U 盘平铺显示名称、容量与「打开 / 弹出」，不再使用二级菜单。
     /// </summary>
     private void RebuildTrayMenu()
     {
@@ -365,16 +414,22 @@ public partial class App : Application
         {
             menu.Items.Add(new NativeMenuItemSeparator());
 
+            var first = true;
             foreach (var drive in _mainViewModel.DriveList)
             {
-                var item = new NativeMenuItem($"{drive.DisplayName} ({drive.DriveLetter})");
-                var submenu = new NativeMenu();
-                submenu.Items.Add(new NativeMenuItem(drive.SizeSummary) { IsEnabled = false });
-                submenu.Items.Add(new NativeMenuItemSeparator());
-                submenu.Items.Add(CreateMenuItem("打开", () => OpenExplorer(drive.Drive)));
-                submenu.Items.Add(CreateMenuItem("弹出", () => _ = EjectDriveAsync(drive.Drive)));
-                item.Menu = submenu;
-                menu.Items.Add(item);
+                if (!first)
+                    menu.Items.Add(new NativeMenuItemSeparator());
+
+                first = false;
+
+                // 设备名与容量作为分组标题，不可点击
+                menu.Items.Add(new NativeMenuItem($"{drive.DisplayName} ({drive.DriveLetter})")
+                {
+                    IsEnabled = false,
+                });
+                menu.Items.Add(new NativeMenuItem(drive.SizeSummary) { IsEnabled = false });
+                menu.Items.Add(CreateMenuItem("打开", () => OpenExplorer(drive.Drive)));
+                menu.Items.Add(CreateMenuItem("弹出", () => _ = EjectDriveAsync(drive.Drive)));
             }
         }
 
@@ -437,7 +492,14 @@ public partial class App : Application
         Log.Info($"弹出 {drive.DriveLetter}：{result.Message}");
 
         if (result.Success)
+        {
+            // 主动收敛界面：不依赖系统移除事件，避免事件缺失时列表与文件窗口残留
+            OnUsbDriveRemoved(drive.DriveLetter);
+
+            ShowInfo("已安全弹出",
+                $"{drive.DriveLetter} {drive.DisplayName} 已安全弹出，现在可以拔出设备。");
             return;
+        }
 
         ShowMessage("无法弹出 U 盘", result.Message,
             owner ?? (_mainWindow is { IsVisible: true } ? _mainWindow : null));
@@ -453,6 +515,15 @@ public partial class App : Application
             _ = window.ShowDialog(owner);
         else
             window.Show();
+    }
+
+    /// <summary>非模态、自动关闭的成功提示，不打断用户后续操作。</summary>
+    internal void ShowInfo(string title, string message)
+    {
+        var window = new MessageWindow(title, message, TimeSpan.FromSeconds(3.5));
+        window.Closed += (_, _) => _messageWindows.Remove(window);
+        _messageWindows.Add(window);
+        window.Show();
     }
 
     internal void ShowMainWindow()

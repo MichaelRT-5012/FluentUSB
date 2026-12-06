@@ -48,6 +48,7 @@ public enum AppTheme
 public enum TrayClickAction
 {
     ShowMainWindow,
+    OpenTrayMenu,
     OpenSettings,
     None,
 }

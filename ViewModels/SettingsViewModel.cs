@@ -140,7 +140,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private bool _showToastOnArrival;
 
-    /// <summary>单击托盘图标行为：0 显示主窗口 / 1 打开设置 / 2 无操作。</summary>
+    /// <summary>单击托盘图标行为：0 显示主窗口 / 1 打开托盘菜单 / 2 打开设置 / 3 无操作。</summary>
     [ObservableProperty]
     private int _trayClickIndex;
 

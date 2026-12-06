@@ -42,6 +42,23 @@ public sealed class UsbDeviceMonitor : IDisposable
     /// <summary>U 盘被移除（UI 线程回调），参数为盘符，如 "D:"。</summary>
     public event Action<string>? DriveRemoved;
 
+    /// <summary>
+    /// 主动弹出成功后同步监听器内部状态（仅 UI 线程调用）。
+    /// 系统移除事件偶尔缺失时，避免同一盘符重新插入后因仍被记为在位而不再通知。
+    /// </summary>
+    public void ForgetDrive(string driveLetter)
+    {
+        var text = driveLetter.Trim();
+        if (text.Length == 0)
+            return;
+
+        var letter = char.ToUpperInvariant(text[0]);
+        if (_pendingDrives.Remove(letter, out var cts))
+            cts.Cancel();
+
+        _activeDrives.Remove(letter);
+    }
+
     public void Start()
     {
         if (_messageThread is not null)
