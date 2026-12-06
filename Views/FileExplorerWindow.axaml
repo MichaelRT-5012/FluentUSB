@@ -363,6 +363,7 @@
                     PointerMoved="OnRowPointerMoved"
                     PointerReleased="OnRowPointerReleased"
                     PointerCaptureLost="OnRowPointerCaptureLost"
+                    Tapped="OnRowTapped"
                     DoubleTapped="OnRowDoubleTapped">
                 <Grid Height="38" Margin="16,0" ColumnDefinitions="32,*">
                     <CheckBox Grid.Column="0" Classes="RowCheck"
