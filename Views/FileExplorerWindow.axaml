@@ -283,6 +283,11 @@
         <Style Selector="Border.FileRow.selected">
             <Setter Property="Background" Value="{DynamicResource FileSelectionBrush}"/>
         </Style>
+        <Style Selector="CheckBox.RowCheck">
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <!-- 拖放悬停到文件夹行时的提示 -->
         <Style Selector="Border.FileRow.dropTarget">
             <Setter Property="Background" Value="{DynamicResource FileSelectionBrush}"/>
@@ -359,25 +364,32 @@
                     PointerReleased="OnRowPointerReleased"
                     PointerCaptureLost="OnRowPointerCaptureLost"
                     DoubleTapped="OnRowDoubleTapped">
-                <Grid Height="38" Margin="16,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).NameColumnWidth}"/>
-                        <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).ModifiedColumnWidth}"/>
-                        <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).TypeColumnWidth}"/>
-                        <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).SizeColumnWidth}"/>
-                    </Grid.ColumnDefinitions>
-                    <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding IconGlyph}" Classes="ItemIcon"
-                                   Classes.folder="{Binding IsDirectory}"/>
-                        <TextBlock Grid.Column="1" Text="{Binding Name}"
-                                   Margin="10,0,8,0" Classes="NameText"/>
+                <Grid Height="38" Margin="16,0" ColumnDefinitions="32,*">
+                    <CheckBox Grid.Column="0" Classes="RowCheck"
+                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                              Click="OnRowCheckClick"
+                              DoubleTapped="OnRowCheckDoubleTapped"
+                              ToolTip.Tip="选择"/>
+                    <Grid Grid.Column="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).NameColumnWidth}"/>
+                            <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).ModifiedColumnWidth}"/>
+                            <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).TypeColumnWidth}"/>
+                            <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).SizeColumnWidth}"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding IconGlyph}" Classes="ItemIcon"
+                                       Classes.folder="{Binding IsDirectory}"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Name}"
+                                       Margin="10,0,8,0" Classes="NameText"/>
+                        </Grid>
+                        <TextBlock Grid.Column="1" Text="{Binding ModifiedText}"
+                                   Classes="CellText"/>
+                        <TextBlock Grid.Column="2" Text="{Binding TypeText}"
+                                   Classes="CellText"/>
+                        <TextBlock Grid.Column="3" Text="{Binding SizeText}"
+                                   Classes="CellText" TextAlignment="Right"/>
                     </Grid>
-                    <TextBlock Grid.Column="1" Text="{Binding ModifiedText}"
-                               Classes="CellText"/>
-                    <TextBlock Grid.Column="2" Text="{Binding TypeText}"
-                               Classes="CellText"/>
-                    <TextBlock Grid.Column="3" Text="{Binding SizeText}"
-                               Classes="CellText" TextAlignment="Right"/>
                 </Grid>
             </Border>
         </DataTemplate>
@@ -496,6 +508,13 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="&#xE74D;" Classes="CommandIcon"/>
                         <TextBlock Text="删除" Classes="CommandText"/>
+                    </StackPanel>
+                </Button>
+                <Button Classes="CommandButton" Command="{Binding CancelSelectionCommand}"
+                        IsVisible="{Binding HasSelection}" ToolTip.Tip="取消选择">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="&#xE711;" Classes="CommandIcon"/>
+                        <TextBlock Text="取消" Classes="CommandText"/>
                     </StackPanel>
                 </Button>
 
@@ -759,7 +778,8 @@
             <Border Grid.Row="2" Margin="16,0"
                     BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}"
                     BorderThickness="0,0,0,1">
-                <Grid x:Name="HeaderGrid" Margin="16,0">
+                <Grid ColumnDefinitions="32,*">
+                    <Grid x:Name="HeaderGrid" Grid.Column="1" Margin="16,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="{Binding NameColumnWidth}"/>
                         <ColumnDefinition Width="{Binding ModifiedColumnWidth}"/>
@@ -842,6 +862,7 @@
                                     Background="{DynamicResource SystemControlBackgroundAccentBrush}"
                                     HorizontalAlignment="Center"/>
                         </Border>
+                    </Grid>
                     </Grid>
                 </Grid>
             </Border>

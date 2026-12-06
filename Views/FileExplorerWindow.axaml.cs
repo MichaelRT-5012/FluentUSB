@@ -487,6 +487,18 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _holdRow = null;
     }
 
+    // 复选框点选：确保源状态与勾选框一致，再同步跨目录勾选集合
+    private void OnRowCheckClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { DataContext: FileEntry entry } check)
+            entry.IsSelected = check.IsChecked == true;
+
+        _viewModel.NotifySelectionChanged();
+    }
+
+    // 双击复选框不应打开文件/进入文件夹
+    private void OnRowCheckDoubleTapped(object? sender, TappedEventArgs e) => e.Handled = true;
+
     private async void OnRowDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is not Border { DataContext: FileEntry entry })

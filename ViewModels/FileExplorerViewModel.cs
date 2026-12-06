@@ -49,6 +49,8 @@ public partial class FileExplorerViewModel : ViewModelBase
     private readonly List<FileEntry> _displayEntries = [];
     private readonly Comparer<FileEntry> _entryComparer;
     private readonly HashSet<string> _collapsedGroups = new(StringComparer.Ordinal);
+    // 跨目录保留的勾选路径：只有关闭窗口或点击顶部「取消」才清空
+    private readonly HashSet<string> _selectedPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Stack<string> _backHistory = new();
     private readonly List<string> _clipboardPaths = [];
 
@@ -240,22 +242,7 @@ public partial class FileExplorerViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void Refresh()
-    {
-        var selected = _entries.Where(e => e.IsSelected)
-            .Select(e => e.Path)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        LoadDirectory(FileListChangeKind.Navigation);
-
-        foreach (var entry in _entries)
-        {
-            if (selected.Contains(entry.Path))
-                entry.IsSelected = true;
-        }
-
-        RaiseCommandStates();
-    }
+    private void Refresh() => LoadDirectory(FileListChangeKind.Navigation);
 
     /// <summary>双击：文件夹进入下一级，文件交给系统默认程序打开。</summary>
     public void Open(FileEntry entry)
@@ -330,6 +317,9 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     private void LoadDirectory(FileListChangeKind kind)
     {
+        // 先把当前目录的勾选状态并入跨目录集合，重建后再按路径恢复
+        SyncSelectionFromCurrentEntries();
+
         _loadFailed = false;
 
         try
@@ -347,9 +337,25 @@ public partial class FileExplorerViewModel : ViewModelBase
 
         _selectionAnchor = null;
 
+        // 勾选只在关闭窗口或点击「取消」时清空：切换目录、刷新、排序、显示隐藏文件都保持
+        foreach (var entry in _entries)
+            entry.IsSelected = _selectedPaths.Contains(entry.Path);
+
         OnPropertyChanged(nameof(EmptyHint));
         Rebuild(kind);
         RaiseCommandStates();
+    }
+
+    /// <summary>把当前目录条目的勾选状态同步到跨目录集合。</summary>
+    private void SyncSelectionFromCurrentEntries()
+    {
+        foreach (var entry in _entries)
+        {
+            if (entry.IsSelected)
+                _selectedPaths.Add(entry.Path);
+            else
+                _selectedPaths.Remove(entry.Path);
+        }
     }
 
     private List<FileEntry> ReadRealDirectory(string path)
@@ -421,12 +427,25 @@ public partial class FileExplorerViewModel : ViewModelBase
             _selectionAnchor = entry;
         }
 
+        SyncSelectionFromCurrentEntries();
         RaiseCommandStates();
     }
 
     public void ClearSelection()
     {
         ClearSelection(resetAnchor: true);
+        _selectedPaths.Clear();
+        RaiseCommandStates();
+    }
+
+    /// <summary>顶部菜单「取消」：清空所有已勾选项目（含其它目录记住的勾选）。</summary>
+    [RelayCommand]
+    private void CancelSelection() => ClearSelection();
+
+    /// <summary>复选框点选后由视图调用：同步勾选集合并刷新命令状态。</summary>
+    public void NotifySelectionChanged()
+    {
+        SyncSelectionFromCurrentEntries();
         RaiseCommandStates();
     }
 
@@ -436,6 +455,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         foreach (var entry in _entries)
             entry.IsSelected = true;
 
+        SyncSelectionFromCurrentEntries();
         RaiseCommandStates();
     }
 
@@ -1078,8 +1098,8 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     private bool CanShowProperties() => IsRealDrive;
 
-    /// <summary>当前是否有选中项（供右键菜单等界面使用）。</summary>
-    public bool HasSelection => _entries.Any(e => e.IsSelected);
+    /// <summary>是否有勾选项（跨目录保留，供顶部「取消」按钮判断可见性）。</summary>
+    public bool HasSelection => _selectedPaths.Count > 0;
 
     private bool CanModify() => IsRealDrive && !IsOperationInProgress;
 
