@@ -292,6 +292,11 @@
         <Style Selector="Border.FileRow.dropTarget">
             <Setter Property="Background" Value="{DynamicResource FileSelectionBrush}"/>
         </Style>
+        <!-- 触屏长按已就绪：可继续拖动，松手弹出菜单 -->
+        <Style Selector="Border.FileRow.dragReady">
+            <Setter Property="Background" Value="{DynamicResource FileSelectionBrush}"/>
+            <Setter Property="Opacity" Value="0.85"/>
+        </Style>
         <Style Selector="TextBlock.ItemIcon">
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
             <Setter Property="FontSize" Value="16"/>
@@ -363,6 +368,7 @@
                     PointerMoved="OnRowPointerMoved"
                     PointerReleased="OnRowPointerReleased"
                     PointerCaptureLost="OnRowPointerCaptureLost"
+                    Tapped="OnRowTapped"
                     DoubleTapped="OnRowDoubleTapped">
                 <Grid Height="38" Margin="16,0" ColumnDefinitions="32,*">
                     <CheckBox Grid.Column="0" Classes="RowCheck"

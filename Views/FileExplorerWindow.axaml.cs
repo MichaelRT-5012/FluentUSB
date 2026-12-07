@@ -71,10 +71,16 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private readonly FileExplorerViewModel _viewModel;
     private DispatcherTimer? _rowTimer;
 
-    // 触屏长按弹出右键菜单
+    // 触屏长按/拖出：窗口级指针跟踪。长按达到阈值后捕获指针，
+    // 此时移动开始拖出文件，松手则弹出菜单。
     private DispatcherTimer? _holdTimer;
+    private IPointer? _holdPointer;
+    private Point _holdStartPoint;
     private Border? _holdRow;
-    private Point _holdStart;
+    private FileEntry? _holdEntry;
+    private PointerPressedEventArgs? _holdPressed;
+    private bool _touchDragArmed;
+    private bool _touchDragStarting;
 
     // 鼠标拖拽：按住行后移动超过阈值才开始拖出
     private PointerPressedEventArgs? _dragPressed;
@@ -116,8 +122,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _viewModel.Rebuilt += OnListRebuilt;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
 
-        // 触屏滚动时取消长按，避免滚动过程中误弹菜单
-        AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => CancelHold());
+        // 触屏长按需要看到被 ScrollViewer 处理掉的移动/抬起，因此在窗口隧道阶段跟踪
+        AddHandler(PointerMovedEvent, OnHoldPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnHoldPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, OnHoldPointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => CancelTouchGesture());
+        Deactivated += (_, _) => CancelTouchGesture();
 
         // 拖入文件：走 Avalonia 的托管拖放通道。
         // DragDrop.AllowDrop 是「继承型」附加属性，在窗口上开启后整棵可视树都会成为拖放目标；
@@ -134,7 +144,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         Closed += (_, _) =>
         {
             _rowTimer?.Stop();
-            CancelHold();
+            CancelTouchGesture();
             ClearDropHighlight();
             _viewModel.Rebuilt -= OnListRebuilt;
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -176,18 +186,22 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (!point.Properties.IsLeftButtonPressed)
             return;
 
+        // 复选框自己处理点击，不参与行选中/长按/拖拽
+        if (IsFromCheckBox(e.Source))
+            return;
+
+        // 触屏：按下先不改选中，避免滑动时误选；
+        // 点按由 Tapped 选中；长按达到阈值后移动可拖出文件，松手则弹出菜单。
+        if (e.Pointer.Type == PointerType.Touch)
+        {
+            StartTouchHold(row, entry, e);
+            return;
+        }
+
         _viewModel.SelectEntry(
             entry,
             ctrl: e.KeyModifiers.HasFlag(KeyModifiers.Control),
             shift: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
-
-        // 触屏长按弹出同一份菜单
-        if (e.Pointer.Type == PointerType.Touch)
-        {
-            _holdStart = e.GetPosition(this);
-            StartHold(row);
-            return;
-        }
 
         // 鼠标：记录起点并捕获指针，移动超过阈值后开始拖拽
         _dragPressed = e;
@@ -200,28 +214,28 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private async void OnRowPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_dragPressed is not null)
-        {
-            if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-            {
-                _dragPressed = null;
-                _dragEntry = null;
-            }
-            else
-            {
-                var current = e.GetPosition(this);
-                if (Math.Abs(current.X - _dragStartPoint.X) > 6
-                    || Math.Abs(current.Y - _dragStartPoint.Y) > 6)
-                    await BeginDragAsync();
-            }
-        }
-
-        if (_holdRow is null)
+        if (_dragPressed is null)
             return;
 
-        var position = e.GetPosition(this);
-        if (Math.Abs(position.X - _holdStart.X) > 8 || Math.Abs(position.Y - _holdStart.Y) > 8)
-            CancelHold();
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            _dragPressed = null;
+            _dragEntry = null;
+            return;
+        }
+
+        var current = e.GetPosition(this);
+        if (Math.Abs(current.X - _dragStartPoint.X) <= 6
+            && Math.Abs(current.Y - _dragStartPoint.Y) <= 6)
+            return;
+
+        var pressed = _dragPressed;
+        var entry = _dragEntry;
+        _dragPressed = null;
+        _dragEntry = null;
+
+        if (entry is not null)
+            await BeginDragAsync(pressed, entry);
     }
 
     private void OnRowPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -229,30 +243,25 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _dragPressed = null;
         _dragEntry = null;
         e.Pointer.Capture(null);
-        CancelHold();
+        CancelTouchGesture();
     }
 
     private void OnRowPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         _dragPressed = null;
         _dragEntry = null;
-        CancelHold();
+        CancelTouchGesture();
     }
 
     // ---------- 拖出到资源管理器 / 拖入窗口 ----------
 
-    private async Task BeginDragAsync()
+    private async Task BeginDragAsync(PointerPressedEventArgs pressed, FileEntry entry)
     {
-        var pressed = _dragPressed;
-        var entry = _dragEntry;
-        _dragPressed = null;
-        _dragEntry = null;
-
-        if (pressed is null || entry is null || _viewModel.IsDemoDrive)
+        if (_viewModel.IsDemoDrive)
             return;
 
-        // 只允许鼠标拖拽，避免与触屏滚动、长按冲突
-        if (pressed.Pointer.Type != PointerType.Mouse)
+        // 鼠标与触屏都允许拖出；触屏由长按就绪后开始
+        if (pressed.Pointer.Type is not (PointerType.Mouse or PointerType.Touch))
             return;
 
         var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
@@ -465,33 +474,161 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _dropRow = null;
     }
 
-    private void StartHold(Border row)
+    /// <summary>
+    /// 触摸按下：先等待长按阈值。达到阈值后高亮并捕获指针，
+    /// 此时移动会拖出文件，松手则弹出菜单；未达到阈值前移动超过 14px 视为滑动。
+    /// </summary>
+    private void StartTouchHold(Border row, FileEntry entry, PointerPressedEventArgs e)
     {
-        CancelHold();
+        CancelTouchGesture();
+
         _holdRow = row;
+        _holdEntry = entry;
+        _holdPressed = e;
+        _holdPointer = e.Pointer;
+        _holdStartPoint = e.GetPosition(this);
 
-        _holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
-        _holdTimer.Tick += (_, _) =>
-        {
-            CancelHold();
-
-            if (row.DataContext is not FileEntry entry)
-                return;
-
-            if (!entry.IsSelected)
-                _viewModel.SelectEntry(entry, ctrl: false, shift: false);
-
-            RowMenuPopup.IsOpen = true;
-        };
-
+        _holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _holdTimer.Tick += (_, _) => ArmTouchDrag();
         _holdTimer.Start();
     }
 
-    private void CancelHold()
+    private void ArmTouchDrag()
     {
         _holdTimer?.Stop();
         _holdTimer = null;
+
+        if (_holdRow is null || _holdEntry is null || _holdPointer is null)
+            return;
+
+        _touchDragArmed = true;
+        _holdRow.Classes.Add("dragReady");
+        _holdPointer.Capture(_holdRow);
+
+        if (!_holdEntry.IsSelected)
+            _viewModel.SelectEntry(_holdEntry, ctrl: false, shift: false);
+    }
+
+    private async Task StartTouchDragAsync()
+    {
+        if (_touchDragStarting)
+            return;
+
+        _touchDragStarting = true;
+        var pressed = _holdPressed;
+        var entry = _holdEntry;
+        CancelTouchGesture();
+
+        try
+        {
+            if (pressed is not null && entry is not null)
+                await BeginDragAsync(pressed, entry);
+        }
+        finally
+        {
+            _touchDragStarting = false;
+        }
+    }
+
+    private void OpenRowMenuFromHold()
+    {
+        var entry = _holdEntry;
+        CancelTouchGesture();
+
+        if (entry is null)
+            return;
+
+        if (!entry.IsSelected)
+            _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+
+        RowMenuPopup.IsOpen = true;
+    }
+
+    private void OnHoldPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_touchDragStarting
+            || !ReferenceEquals(e.Pointer, _holdPointer)
+            || (_holdTimer is null && !_touchDragArmed))
+            return;
+
+        var point = e.GetPosition(this);
+        var dx = Math.Abs(point.X - _holdStartPoint.X);
+        var dy = Math.Abs(point.Y - _holdStartPoint.Y);
+
+        if (_touchDragArmed)
+        {
+            if (dx > 12 || dy > 12)
+                _ = StartTouchDragAsync();
+            return;
+        }
+
+        if (dx > 14 || dy > 14)
+            CancelTouchGesture();
+    }
+
+    private void OnHoldPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (_touchDragStarting || !ReferenceEquals(e.Pointer, _holdPointer))
+            return;
+
+        if (_touchDragArmed)
+        {
+            OpenRowMenuFromHold();
+            return;
+        }
+
+        // 未达到长按阈值：视为点按，抬起后选中
+        var entry = _holdEntry;
+        CancelTouchGesture();
+
+        if (entry is not null)
+            _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+    }
+
+    private void OnHoldPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_touchDragStarting || !ReferenceEquals(e.Pointer, _holdPointer))
+            return;
+
+        CancelTouchGesture();
+    }
+
+    // 触屏点按在抬起后再选中：滑动浏览时不会误改选中行
+    private void OnRowTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Touch || IsFromCheckBox(e.Source))
+            return;
+
+        if (sender is Border { DataContext: FileEntry entry })
+        {
+            e.Handled = true;
+            _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+        }
+    }
+
+    private static bool IsFromCheckBox(object? source) =>
+        source is Visual visual
+        && visual.FindAncestorOfType<CheckBox>(includeSelf: true) is not null;
+
+    private void CancelTouchGesture()
+    {
+        _holdTimer?.Stop();
+        _holdTimer = null;
+
+        var row = _holdRow;
+        var pointer = _holdPointer;
+        var wasArmed = _touchDragArmed;
+
         _holdRow = null;
+        _holdEntry = null;
+        _holdPressed = null;
+        _holdPointer = null;
+        _touchDragArmed = false;
+
+        row?.Classes.Remove("dragReady");
+
+        if (wasArmed)
+            pointer?.Capture(null);
     }
 
     // 复选框点选：确保源状态与勾选框一致，再同步跨目录勾选集合
@@ -799,6 +936,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void OnListRebuilt(FileListChangeKind kind)
     {
+        // 列表重建后旧行已失效，取消尚未触发的长按/拖出
+        CancelTouchGesture();
+
         // 初始加载不需要入场动画
         if (kind == FileListChangeKind.Initial)
             return;
