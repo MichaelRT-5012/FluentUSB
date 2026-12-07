@@ -65,8 +65,14 @@ public partial class FileExplorerViewModel : ViewModelBase
     private ManualResetEventSlim? _operationGate;
 
     public FileExplorerViewModel(UsbDriveInfo drive)
+        : this(drive, isSystemLocation: false)
+    {
+    }
+
+    public FileExplorerViewModel(UsbDriveInfo drive, bool isSystemLocation)
     {
         Drive = drive;
+        IsSystemLocation = isSystemLocation;
         _currentPath = drive.RootPath;
         _entryComparer = Comparer<FileEntry>.Create(CompareEntries);
 
@@ -78,13 +84,23 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     public UsbDriveInfo Drive { get; private set; }
 
+    /// <summary>是否为「系统位置」窗口（浏览本机文件夹而非 U 盘）。</summary>
+    public bool IsSystemLocation { get; }
+
+    public bool IsUsbDrive => !IsSystemLocation;
+
+    /// <summary>真实 U 盘（示例盘不算），用于显示复制到系统的快捷按钮。</summary>
+    public bool IsRealUsbDrive => IsUsbDrive && !Drive.IsDemo;
+
+    public string HeaderGlyph => IsSystemLocation ? "\uE8B7" : "\uE88E";
+
     /// <summary>
     /// 卷标/文件系统/容量变化后同步显示信息；若发生格式化（文件系统或总容量变化），
     /// 当前路径可能已失效，回到根目录重新加载。
     /// </summary>
     public void UpdateDriveInfo(UsbDriveInfo drive)
     {
-        if (Drive == drive)
+        if (IsSystemLocation || Drive == drive)
             return;
 
         var rootChanged =
@@ -562,6 +578,19 @@ public partial class FileExplorerViewModel : ViewModelBase
     /// <summary>拖放进入窗口：把外部/内部文件复制或移动到目标目录。</summary>
     public Task DropTransferAsync(IReadOnlyList<string> sources, string targetDirectory, bool move) =>
         RunTransferAsync(sources, targetDirectory, move, clearClipboardWhenDone: false);
+
+    /// <summary>把当前目录中勾选的项目复制到指定目录（系统位置 / 桌面 / U 盘）。</summary>
+    public Task<bool> CopySelectionToAsync(string targetDirectory)
+    {
+        if (IsOperationInProgress || string.IsNullOrWhiteSpace(targetDirectory))
+            return Task.FromResult(false);
+
+        var sources = SelectedEntries.Select(e => e.Path).ToList();
+        if (sources.Count == 0)
+            return Task.FromResult(false);
+
+        return RunTransferAsync(sources, targetDirectory, isCut: false, clearClipboardWhenDone: false);
+    }
 
     /// <summary>拖动某一行时参与拖拽的路径：已选中则拖动整个选择，否则只拖该行。</summary>
     public IReadOnlyList<string> GetDragPaths(FileEntry entry) =>
@@ -1129,6 +1158,9 @@ public partial class FileExplorerViewModel : ViewModelBase
     /// <summary>是否有勾选项（跨目录保留，供顶部「取消」按钮判断可见性）。</summary>
     public bool HasSelection => _selectedPaths.Count > 0;
 
+    /// <summary>当前目录是否有勾选项（供复制到桌面 / 系统位置 / U 盘按钮判断可用性）。</summary>
+    public bool HasCurrentSelection => _entries.Any(e => e.IsSelected);
+
     private bool CanModify() => IsRealDrive && !IsOperationInProgress;
 
     private bool CanCopyOrCut() =>
@@ -1142,6 +1174,7 @@ public partial class FileExplorerViewModel : ViewModelBase
     private void RaiseCommandStates()
     {
         OnPropertyChanged(nameof(HasSelection));
+        OnPropertyChanged(nameof(HasCurrentSelection));
 
         CopyCommand.NotifyCanExecuteChanged();
         CutCommand.NotifyCanExecuteChanged();

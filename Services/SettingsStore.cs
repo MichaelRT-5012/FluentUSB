@@ -144,6 +144,9 @@ internal static class SettingsStore
         // 与设置页滑块的取值范围保持一致（2 ~ 30 秒）
         settings.PopupDurationSeconds = Math.Clamp(settings.PopupDurationSeconds, 2, 30);
 
+        if (string.IsNullOrWhiteSpace(settings.SystemLocationPath))
+            settings.SystemLocationPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
         return settings;
     }
 

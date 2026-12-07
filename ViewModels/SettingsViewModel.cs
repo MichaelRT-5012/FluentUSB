@@ -61,6 +61,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         var settings = SettingsStore.Current;
         var capabilities = BackdropService.Capabilities;
+        _systemLocationPath = settings.SystemLocationPath;
 
         foreach (var kind in Enum.GetValues<BackdropKind>())
         {
@@ -214,6 +215,15 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.NotifyGeneral();
     }
 
+    partial void OnSystemLocationPathChanged(string value)
+    {
+        if (_synchronizing || string.IsNullOrWhiteSpace(value))
+            return;
+
+        SettingsStore.Current.SystemLocationPath = value;
+        SettingsStore.NotifyGeneral();
+    }
+
     partial void OnShowToastOnArrivalChanged(bool value)
     {
         if (_synchronizing)
@@ -231,6 +241,10 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.Current.TrayClickAction = (TrayClickAction)value;
         SettingsStore.NotifyGeneral();
     }
+
+    /// <summary>内建文件浏览器「系统位置」的起点文件夹。</summary>
+    [ObservableProperty]
+    private string _systemLocationPath = string.Empty;
 
     /// <summary>窗口底色不透明度（40 ~ 100）。</summary>
     [ObservableProperty]
@@ -367,6 +381,7 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.Reset(defaults);
 
         _synchronizing = true;
+        SystemLocationPath = defaults.SystemLocationPath;
         SurfaceOpacityPercent = Math.Round(defaults.SurfaceOpacity * 100);
         ShowToastOnArrival = defaults.ShowToastOnDriveArrival;
         TrayClickIndex = (int)defaults.TrayClickAction;

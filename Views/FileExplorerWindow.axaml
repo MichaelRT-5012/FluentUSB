@@ -115,6 +115,36 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
+        <!-- 主操作按钮：复制到桌面 / 系统位置 / U 盘 -->
+        <Style Selector="Button.AccentAction">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Cursor" Value="Hand"/>
+        </Style>
+        <Style Selector="Button.AccentAction:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            <Setter Property="Opacity" Value="0.9"/>
+        </Style>
+        <Style Selector="Button.AccentAction:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            <Setter Property="Opacity" Value="0.75"/>
+        </Style>
+        <Style Selector="Button.AccentAction:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Opacity" Value="0.45"/>
+        </Style>
+        <Style Selector="Button.AccentAction TextBlock.CommandIcon">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style Selector="Button.AccentAction TextBlock.CommandText">
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+
         <!-- 导航按钮：后退 / 上一级 / 刷新 -->
         <Style Selector="Button.NavButton">
             <Setter Property="Background" Value="Transparent"/>
@@ -449,7 +479,7 @@
                     <Grid Width="40" Height="40" VerticalAlignment="Center">
                         <Border CornerRadius="6" Opacity="0.14"
                                 Background="{DynamicResource SystemControlBackgroundAccentBrush}"/>
-                        <TextBlock Text="&#xE88E;"
+                        <TextBlock Text="{Binding HeaderGlyph}"
                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                                    FontSize="20"
                                    Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"
@@ -461,6 +491,7 @@
                             <TextBlock Text="{Binding DriveName}" FontSize="18" FontWeight="SemiBold"
                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                             <Border CornerRadius="4" Padding="6,1"
+                                    IsVisible="{Binding IsUsbDrive}"
                                     Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                     BorderThickness="1" VerticalAlignment="Center">
@@ -473,8 +504,45 @@
                     </StackPanel>
                 </StackPanel>
 
-                <TextBlock Grid.Column="1" Text="{Binding ItemCountText}" Classes="Caption"
-                           VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                            VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ItemCountText}" Classes="Caption"
+                               VerticalAlignment="Center" Margin="0,0,4,0"/>
+
+                    <!-- 系统位置：一键复制到 U 盘 -->
+                    <Button Classes="AccentAction"
+                            IsVisible="{Binding IsSystemLocation}"
+                            IsEnabled="{Binding HasCurrentSelection}"
+                            Click="OnCopyToUsbClick"
+                            ToolTip.Tip="把勾选的项目复制到 U 盘">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="&#xE8C8;" Classes="CommandIcon"/>
+                            <TextBlock Text="复制到 U 盘" Classes="CommandText"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- U 盘：一键复制到桌面或设置中的系统位置 -->
+                    <Button Classes="AccentAction"
+                            IsVisible="{Binding IsRealUsbDrive}"
+                            IsEnabled="{Binding HasCurrentSelection}"
+                            Click="OnCopyToDesktopClick"
+                            ToolTip.Tip="把勾选的项目复制到桌面">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="&#xE8C8;" Classes="CommandIcon"/>
+                            <TextBlock Text="复制到桌面" Classes="CommandText"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="AccentAction"
+                            IsVisible="{Binding IsRealUsbDrive}"
+                            IsEnabled="{Binding HasCurrentSelection}"
+                            Click="OnCopyToSystemLocationClick"
+                            ToolTip.Tip="把勾选的项目复制到设置中的系统位置">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="&#xE8C8;" Classes="CommandIcon"/>
+                            <TextBlock Text="复制到指定位置" Classes="CommandText"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <!-- 顶部命令栏：常用操作 + 排序 / 查看菜单（图标与 Win11 资源管理器一致） -->
@@ -543,9 +611,11 @@
                     </StackPanel>
                 </Button>
 
-                <Border Width="1" Margin="6,6" Background="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+                <Border Width="1" Margin="6,6" IsVisible="{Binding IsUsbDrive}"
+                        Background="{DynamicResource DividerStrokeColorDefaultBrush}"/>
 
                 <Button Classes="CommandButton" Click="OnEjectClick"
+                        IsVisible="{Binding IsUsbDrive}"
                         ToolTip.Tip="安全弹出此 U 盘">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <Path Width="14" Height="14" Stretch="Uniform"

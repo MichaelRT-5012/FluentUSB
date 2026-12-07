@@ -36,6 +36,9 @@ public partial class MainWindow : Window, IAppearanceHost
     private void OnSettingsClick(object? sender, RoutedEventArgs e) =>
         (Application.Current as App)?.OpenSettings();
 
+    private void OnOpenSystemLocationClick(object? sender, RoutedEventArgs e) =>
+        (Application.Current as App)?.OpenSystemLocation();
+
     /// <summary>连点主窗口任意位置 5 次后，在设置旁显示示例 U 盘入口（调试用）。</summary>
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
     {

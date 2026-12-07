@@ -100,13 +100,24 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     }
 
     public FileExplorerWindow(UsbDriveInfo drive)
+        : this(drive, isSystemLocation: false)
+    {
+    }
+
+    /// <summary>打开「系统位置」：以指定文件夹为起点浏览本机文件。</summary>
+    public FileExplorerWindow(string rootPath)
+        : this(CreateSystemDrive(rootPath), isSystemLocation: true)
+    {
+    }
+
+    private FileExplorerWindow(UsbDriveInfo drive, bool isSystemLocation)
     {
         InitializeComponent();
 
         // 底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);
 
-        _viewModel = new FileExplorerViewModel(drive);
+        _viewModel = new FileExplorerViewModel(drive, isSystemLocation);
         DataContext = _viewModel;
         Title = $"{drive.DisplayName} - FluentUSB";
 
@@ -155,6 +166,20 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     }
 
     public Border? SurfaceHost => Surface;
+
+    public string RootPath => _viewModel.Drive.RootPath;
+
+    private static UsbDriveInfo CreateSystemDrive(string rootPath)
+    {
+        var fullPath = Path.GetFullPath(rootPath);
+        var name = Path.GetFileName(fullPath.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        if (string.IsNullOrWhiteSpace(name))
+            name = fullPath;
+
+        return new UsbDriveInfo("SYS", fullPath, name, string.Empty, 0, 0);
+    }
 
     /// <summary>卷标/文件系统/容量变化后同步窗口标题与文件列表。</summary>
     public void UpdateDriveInfo(UsbDriveInfo drive)
@@ -306,6 +331,57 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         {
             // 拖拽被取消时忽略
         }
+    }
+
+    // ---------- 一键复制到桌面 / 系统位置 / U 盘 ----------
+
+    private async void OnCopyToDesktopClick(object? sender, RoutedEventArgs e) =>
+        await CopySelectionToAsync(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+
+    private async void OnCopyToSystemLocationClick(object? sender, RoutedEventArgs e) =>
+        await CopySelectionToAsync(SettingsStore.Current.SystemLocationPath);
+
+    private async void OnCopyToUsbClick(object? sender, RoutedEventArgs e)
+    {
+        var app = Application.Current as App;
+        var drives = app?.GetConnectedUsbDrives() ?? [];
+
+        if (drives.Count == 0)
+        {
+            app?.ShowMessage("无法复制", "当前没有可用的 U 盘，请先插入 U 盘。", this);
+            return;
+        }
+
+        if (drives.Count == 1)
+        {
+            await CopySelectionToAsync(drives[0].RootPath);
+            return;
+        }
+
+        var flyout = new MenuFlyout();
+        foreach (var drive in drives)
+        {
+            var item = new MenuItem { Header = $"{drive.DisplayName} ({drive.DriveLetter})" };
+            item.Click += async (_, _) => await CopySelectionToAsync(drive.RootPath);
+            flyout.Items.Add(item);
+        }
+
+        flyout.ShowAt((Control)sender!);
+    }
+
+    private async Task CopySelectionToAsync(string targetDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(targetDirectory) || !Directory.Exists(targetDirectory))
+        {
+            (Application.Current as App)?.ShowMessage(
+                "无法复制", $"目标位置不存在：{targetDirectory}", this);
+            return;
+        }
+
+        var started = await _viewModel.CopySelectionToAsync(targetDirectory);
+        if (!started)
+            Log.Info($"复制未开始：目标={targetDirectory}，未勾选项目或正在执行其它操作");
     }
 
     // ---------- 托管拖放（资源管理器 → 本窗口） ----------
