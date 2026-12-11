@@ -273,7 +273,7 @@ public partial class SettingsWindow : Window, IAppearanceHost
         {
             var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "选择系统位置",
+                Title = "选择主窗口打开位置",
                 AllowMultiple = false,
             });
 
@@ -286,7 +286,7 @@ public partial class SettingsWindow : Window, IAppearanceHost
         }
         catch (Exception ex)
         {
-            Log.Error("选择系统位置失败", ex);
+            Log.Error("选择主窗口打开位置失败", ex);
         }
     }
 

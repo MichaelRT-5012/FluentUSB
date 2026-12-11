@@ -561,13 +561,13 @@ public partial class App : Application
 
     private const string SystemLocationExplorerKey = "__SYSTEM_LOCATION__";
 
-    /// <summary>打开设置中的「系统位置」；同一窗口只保留一个实例。</summary>
+    /// <summary>打开设置中的「主窗口打开位置」；同一窗口只保留一个实例。</summary>
     internal void OpenSystemLocation()
     {
         var path = SettingsStore.Current.SystemLocationPath;
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
         {
-            ShowMessage("无法打开系统位置", "设置中的系统位置不存在，请在设置中重新选择文件夹。", _mainWindow);
+            ShowMessage("无法打开系统位置", "设置中的主窗口打开位置不存在，请在设置中重新选择文件夹。", _mainWindow);
             return;
         }
 

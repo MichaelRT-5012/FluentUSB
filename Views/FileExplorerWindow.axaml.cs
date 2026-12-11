@@ -339,8 +339,61 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         await CopySelectionToAsync(
             Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
 
-    private async void OnCopyToSystemLocationClick(object? sender, RoutedEventArgs e) =>
-        await CopySelectionToAsync(SettingsStore.Current.SystemLocationPath);
+    // 本次运行内记住用户上次选择的复制目标
+    private static string? _lastCopyTargetDirectory;
+
+    private async void OnCopyToChosenLocationClick(object? sender, RoutedEventArgs e)
+    {
+        var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (provider is null)
+            return;
+
+        // 优先用本次运行上次选择的位置，其次用主窗口打开位置，最后退回桌面
+        var startPath = _lastCopyTargetDirectory;
+        if (string.IsNullOrWhiteSpace(startPath) || !Directory.Exists(startPath))
+            startPath = SettingsStore.Current.SystemLocationPath;
+        if (string.IsNullOrWhiteSpace(startPath) || !Directory.Exists(startPath))
+            startPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+        IStorageFolder? startFolder = null;
+        if (!string.IsNullOrWhiteSpace(startPath) && Directory.Exists(startPath))
+        {
+            try
+            {
+                startFolder = await provider.TryGetFolderFromPathAsync(new Uri(startPath));
+            }
+            catch (Exception ex)
+            {
+                Log.Error("解析复制目标起始目录失败", ex);
+            }
+        }
+
+        IReadOnlyList<IStorageFolder> folders;
+        try
+        {
+            folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "选择复制目标文件夹",
+                AllowMultiple = false,
+                SuggestedStartLocation = startFolder,
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("选择复制目标文件夹失败", ex);
+            return;
+        }
+
+        if (folders.Count == 0)
+            return;
+
+        var path = folders[0].TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        _lastCopyTargetDirectory = path;
+        await CopySelectionToAsync(path);
+    }
 
     private async void OnCopyToUsbClick(object? sender, RoutedEventArgs e)
     {

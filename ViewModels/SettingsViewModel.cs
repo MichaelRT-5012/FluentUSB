@@ -242,7 +242,7 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.NotifyGeneral();
     }
 
-    /// <summary>内建文件浏览器「系统位置」的起点文件夹。</summary>
+    /// <summary>主窗口「打开系统位置」按钮打开的文件夹。</summary>
     [ObservableProperty]
     private string _systemLocationPath = string.Empty;
 

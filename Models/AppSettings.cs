@@ -102,7 +102,7 @@ public sealed class AppSettings
     /// <summary>单击托盘图标时执行的操作（右键菜单不受影响）。</summary>
     public TrayClickAction TrayClickAction { get; set; } = TrayClickAction.ShowMainWindow;
 
-    /// <summary>内建文件浏览器「系统位置」的起点文件夹。</summary>
+    /// <summary>主窗口「打开系统位置」按钮打开的文件夹。</summary>
     public string SystemLocationPath { get; set; } =
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 }

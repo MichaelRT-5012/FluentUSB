@@ -92,6 +92,9 @@ public partial class FileExplorerViewModel : ViewModelBase
     /// <summary>真实 U 盘（示例盘不算），用于显示复制到系统的快捷按钮。</summary>
     public bool IsRealUsbDrive => IsUsbDrive && !Drive.IsDemo;
 
+    /// <summary>是否显示顶部批量复制操作区。</summary>
+    public bool ShowCopyActions => IsSystemLocation || IsRealUsbDrive;
+
     public string HeaderGlyph => IsSystemLocation ? "\uE8B7" : "\uE88E";
 
     /// <summary>
@@ -1161,6 +1164,14 @@ public partial class FileExplorerViewModel : ViewModelBase
     /// <summary>当前目录是否有勾选项（供复制到桌面 / 系统位置 / U 盘按钮判断可用性）。</summary>
     public bool HasCurrentSelection => _entries.Any(e => e.IsSelected);
 
+    /// <summary>当前目录勾选数量。</summary>
+    public int CurrentSelectionCount => _entries.Count(e => e.IsSelected);
+
+    /// <summary>批量复制操作区的提示文字。</summary>
+    public string SelectionSummaryText => CurrentSelectionCount == 0
+        ? "勾选项目后可批量复制"
+        : $"已勾选 {CurrentSelectionCount} 项";
+
     private bool CanModify() => IsRealDrive && !IsOperationInProgress;
 
     private bool CanCopyOrCut() =>
@@ -1175,6 +1186,8 @@ public partial class FileExplorerViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasCurrentSelection));
+        OnPropertyChanged(nameof(CurrentSelectionCount));
+        OnPropertyChanged(nameof(SelectionSummaryText));
 
         CopyCommand.NotifyCanExecuteChanged();
         CutCommand.NotifyCanExecuteChanged();
