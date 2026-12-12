@@ -125,6 +125,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private bool _touchDragArmed;
     private bool _touchDragStarting;
 
+    // 长按已触发拖拽/菜单后，抑制同一次手势冒出的 Tapped，避免又选中或打开
+    private bool _suppressNextTouchTap;
+
     // 鼠标拖拽：按住行后移动超过阈值才开始拖出
     private PointerPressedEventArgs? _dragPressed;
     private FileEntry? _dragEntry;
@@ -293,10 +296,11 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (IsFromCheckBox(e.Source))
             return;
 
-        // 触屏：按下先不改选中，避免滑动时误选；
-        // 点按由 Tapped 选中；长按达到阈值后移动可拖出文件，松手则弹出菜单。
+        // 触屏：按下先不改选中，避免滑动时误选。
+        // 点按由 Tapped 处理：第一次选中，再次点按同一项直接打开。
         if (e.Pointer.Type == PointerType.Touch)
         {
+            _suppressNextTouchTap = false;
             StartTouchHold(row, entry, e);
             return;
         }
@@ -934,6 +938,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
 
         _touchDragStarting = true;
+        _suppressNextTouchTap = true;
         var pressed = _holdPressed;
         var entry = _holdEntry;
         CancelTouchGesture();
@@ -951,6 +956,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void OpenRowMenuFromHold()
     {
+        _suppressNextTouchTap = true;
+
         var entry = _holdEntry;
         CancelTouchGesture();
 
@@ -996,11 +1003,19 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
         }
 
-        // 未达到长按阈值：视为点按，抬起后选中
+        // 未达到长按阈值：按点按处理。
+        // 第一次点按选中，已选中项再次点按直接打开；后续的 Tapped 事件不再重复处理。
         var entry = _holdEntry;
         CancelTouchGesture();
 
-        if (entry is not null)
+        if (entry is null)
+            return;
+
+        _suppressNextTouchTap = true;
+
+        if (entry.IsSelected)
+            _ = OpenEntryAsync(entry);
+        else
             _viewModel.SelectEntry(entry, ctrl: false, shift: false);
     }
 
@@ -1012,17 +1027,42 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         CancelTouchGesture();
     }
 
-    // 触屏点按在抬起后再选中：滑动浏览时不会误改选中行
-    private void OnRowTapped(object? sender, TappedEventArgs e)
+    // 触屏点按：第一次选中，已选中项再次点按即打开（不依赖系统双击判定，触屏更易触发）
+    private async void OnRowTapped(object? sender, TappedEventArgs e)
     {
         if (e.Pointer.Type != PointerType.Touch || IsFromCheckBox(e.Source))
             return;
 
-        if (sender is Border { DataContext: FileEntry entry })
+        if (_suppressNextTouchTap)
         {
-            e.Handled = true;
-            _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+            _suppressNextTouchTap = false;
+            return;
         }
+
+        if (sender is not Border { DataContext: FileEntry entry })
+            return;
+
+        e.Handled = true;
+
+        if (entry.IsSelected)
+        {
+            await OpenEntryAsync(entry);
+            return;
+        }
+
+        _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+    }
+
+    /// <summary>打开文件或进入文件夹（鼠标双击与触屏二次点按共用）。</summary>
+    private async Task OpenEntryAsync(FileEntry entry)
+    {
+        if (entry.IsDirectory)
+        {
+            await NavigateAnimatedAsync(reverse: false, () => _viewModel.OpenAsync(entry));
+            return;
+        }
+
+        await _viewModel.OpenAsync(entry);
     }
 
     private static bool IsFromCheckBox(object? source) =>
@@ -1067,15 +1107,16 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (sender is not Border { DataContext: FileEntry entry })
             return;
 
-        e.Handled = true;
-
-        if (entry.IsDirectory)
+        // 触屏的打开由 OnRowTapped 负责（第一次选中、再次点按打开），
+        // 这里再打开会与第二次点按重复，直接吞掉双击事件。
+        if (e.Pointer.Type == PointerType.Touch)
         {
-            await NavigateAnimatedAsync(reverse: false, () => _viewModel.OpenAsync(entry));
+            e.Handled = true;
             return;
         }
 
-        await _viewModel.OpenAsync(entry);
+        e.Handled = true;
+        await OpenEntryAsync(entry);
     }
 
     // 上一级 / 后退：方向与进入子文件夹相反
