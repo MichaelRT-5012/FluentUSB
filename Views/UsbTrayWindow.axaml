@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FluentUSB.ViewModels"
+        x:Class="FluentUSB.Views.UsbTrayWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="U 盘"
+        Width="328"
+        SizeToContent="Height"
+        WindowStartupLocation="Manual"
+        WindowDecorations="None"
+        CanResize="False"
+        CanMinimize="False"
+        CanMaximize="False"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        TextOptions.TextRenderingMode="Antialias">
+
+    <Window.Styles>
+        <!-- 浮层整体：淡入 + 轻微上浮 -->
+        <Style Selector="Border#RootCard">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="RenderTransform" Value="translateY(8px)"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="00:00:00.14" Easing="CubicEaseOut"/>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.18" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border#RootCard.Open">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="RenderTransform" Value="translateY(0px)"/>
+        </Style>
+
+        <!-- 每台设备一张卡片 -->
+        <Style Selector="Border.TrayDriveCard">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="12"/>
+        </Style>
+
+        <!-- 卡片底部一行两个带边框按钮 -->
+        <Style Selector="Button.TrayAction">
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/>
+        </Style>
+
+        <!-- 容量进度条：细、圆角，强调色 -->
+        <Style Selector="ProgressBar.TrayUsage">
+            <Setter Property="Height" Value="4"/>
+            <Setter Property="MinHeight" Value="4"/>
+            <Setter Property="CornerRadius" Value="2"/>
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+        </Style>
+    </Window.Styles>
+
+    <!-- 外层留白给阴影，避免被窗口边界裁掉 -->
+    <Border x:Name="RootCard" Margin="10" CornerRadius="10"
+            Background="{DynamicResource MenuCardBackgroundBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            BoxShadow="0 12 32 -8 #66000000">
+        <Grid RowDefinitions="Auto,Auto" Margin="14,12,14,12">
+
+            <!-- 标题：U 盘 + 连接状态 -->
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Text="U 盘" Classes="BodyStrong" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="1" Text="{Binding StatusText}" Classes="Caption"
+                           Margin="12,0,0,0" VerticalAlignment="Center"/>
+            </Grid>
+
+            <ScrollViewer Grid.Row="1" MaxHeight="380" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
+                <ItemsControl ItemsSource="{Binding DriveList}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:UsbDriveViewModel">
+                            <Border Classes="TrayDriveCard" Margin="0,0,0,8">
+                                <Grid RowDefinitions="Auto,Auto,Auto">
+
+                                    <!-- 盘符（蓝色圆角文本框）+ 卷标 / 文件系统与容量 -->
+                                    <StackPanel Spacing="3">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Border CornerRadius="4" Padding="6,1"
+                                                    BorderThickness="1"
+                                                    BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding DriveLetter}"
+                                                           FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontSize="14" FontWeight="SemiBold"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding FormatUsageText}"
+                                                   Classes="Caption"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+
+                                    <ProgressBar Grid.Row="1" Classes="TrayUsage"
+                                                 Minimum="0" Maximum="100"
+                                                 Value="{Binding UsagePercent}"
+                                                 Margin="0,10,0,0"/>
+
+                                    <!-- 打开 / 弹出：同一行，样式一致 -->
+                                    <Grid Grid.Row="2" ColumnDefinitions="*,*"
+                                          ColumnSpacing="8" Margin="0,10,0,0">
+                                        <Button Classes="TrayAction" Content="打开"
+                                                Click="OnOpenDriveClick"/>
+                                        <Button Grid.Column="1" Classes="TrayAction" Content="弹出"
+                                                Click="OnEjectDriveClick"/>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

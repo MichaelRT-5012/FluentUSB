@@ -33,6 +33,9 @@ public partial class UsbDriveViewModel : ObservableObject
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(SizeSummary));
         OnPropertyChanged(nameof(FormatText));
+        OnPropertyChanged(nameof(UsageText));
+        OnPropertyChanged(nameof(UsagePercent));
+        OnPropertyChanged(nameof(FormatUsageText));
         return identityChanged;
     }
 
@@ -43,6 +46,21 @@ public partial class UsbDriveViewModel : ObservableObject
     public string SizeSummary => Drive.SizeSummary;
 
     public string FormatText => Drive.DriveFormat;
+
+    /// <summary>已用 / 总容量，供托盘浮层展示。</summary>
+    public string UsageText => Drive.TotalSize > 0
+        ? $"已用 {ByteSize.Format(Drive.TotalSize - Drive.FreeSpace)} / {ByteSize.Format(Drive.TotalSize)}"
+        : Drive.SizeSummary;
+
+    /// <summary>已用百分比（0-100），供容量进度条。</summary>
+    public double UsagePercent => Drive.TotalSize > 0
+        ? Math.Clamp((Drive.TotalSize - Drive.FreeSpace) * 100.0 / Drive.TotalSize, 0, 100)
+        : 0;
+
+    /// <summary>文件系统与容量放在同一行，避免托盘浮层里出现大片灰色文字。</summary>
+    public string FormatUsageText => string.IsNullOrWhiteSpace(Drive.DriveFormat)
+        ? UsageText
+        : $"{Drive.DriveFormat} | {UsageText}";
 
     /// <summary>打开 U 盘：M2 起进入内建文件浏览器，不再跳转系统资源管理器。</summary>
     [RelayCommand]

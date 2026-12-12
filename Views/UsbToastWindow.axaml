@@ -103,7 +103,7 @@
                     </StackPanel>
                     <TextBlock FontSize="12" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                        <Run Text="{Binding SizeSummary}"/><Run Text=" · "/><Run Text="{Binding FormatText}"/>
+                        <Run Text="{Binding SizeSummary}"/><Run Text=" | "/><Run Text="{Binding FormatText}"/>
                     </TextBlock>
                     <TextBlock Text="点击打开 U 盘" FontSize="12"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>

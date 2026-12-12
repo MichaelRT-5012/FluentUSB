@@ -38,6 +38,11 @@ public partial class App : Application
     // 每个盘符一个内建文件浏览器，重复打开时只激活已有窗口
     private readonly Dictionary<string, FileExplorerWindow> _explorerWindows = new(StringComparer.OrdinalIgnoreCase);
 
+    // 两个托盘：主程序常驻；U 盘托盘仅在有设备时显示，并使用自绘浮层
+    private TrayIcon? _mainTray;
+    private TrayIcon? _usbTray;
+    private UsbTrayWindow? _usbTrayWindow;
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -57,6 +62,9 @@ public partial class App : Application
 
         RegisterExceptionHandlers();
 
+        // 托盘图标在代码中创建：主托盘常驻，U 盘托盘按设备插拔显隐
+        CreateTrayIcons();
+
         // 第二个实例只会发来一个信号，由本实例弹出「已在运行」的提示窗口
         InstanceBridge.StartListening(OnSecondInstanceDetected);
 
@@ -64,8 +72,8 @@ public partial class App : Application
         SettingsStore.SurfaceChanged += OnSurfaceChanged;
         SettingsStore.BehaviorChanged += OnBehaviorChanged;
 
-        // 托盘菜单里的 U 盘列表随主窗口列表一起更新
-        _mainViewModel.DrivesChanged += RebuildTrayMenu;
+        // 托盘图标可见性与 U 盘浮层随主窗口列表一起更新
+        _mainViewModel.DrivesChanged += OnDrivesChanged;
         // 卷标/格式化后同步已打开的内建文件浏览器
         _mainViewModel.DriveUpdated += OnDriveUpdated;
 
@@ -84,7 +92,7 @@ public partial class App : Application
 
         StartUsbMonitor();
 
-        // 托盘菜单要反映启动时已连接的 U 盘，因此启动即枚举一次
+        // 托盘图标可见性要反映启动时已连接的 U 盘，因此启动即枚举一次
         RebuildTrayMenu();
         _mainViewModel.RefreshDrives();
 
@@ -399,6 +407,76 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// 创建两个托盘图标：主程序图标只承载运行相关菜单，
+    /// U 盘图标仅在插入设备时出现，点击弹出自绘信息浮层。
+    /// </summary>
+    private void CreateTrayIcons()
+    {
+        _mainTray = new TrayIcon
+        {
+            Icon = LoadTrayIcon("avares://FluentUSB/Assets/app.ico"),
+            ToolTipText = "FluentUSB",
+        };
+        _mainTray.Clicked += OnTrayIconClicked;
+
+        _usbTray = new TrayIcon
+        {
+            Icon = LoadUsbTrayIcon(),
+            ToolTipText = "U 盘",
+            IsVisible = false,
+        };
+        _usbTray.Clicked += (_, _) => ShowUsbTrayFlyout();
+
+        // 任务栏明暗变化时切换白/黑线条版本，保证两种主题下都清晰
+        SystemThemeWatcher.Changed += OnSystemThemeChanged;
+        SystemThemeWatcher.Start();
+
+        // 右键无法直接收到通知：保留一个菜单入口，点开后仍然是同一个自绘浮层
+        var usbMenu = new NativeMenu();
+        usbMenu.Items.Add(CreateMenuItem("打开 U 盘面板",
+            () => Dispatcher.UIThread.Post(ShowUsbTrayFlyout, DispatcherPriority.Input)));
+        _usbTray.Menu = usbMenu;
+
+        TrayIcon.SetIcons(this, new TrayIcons { _mainTray, _usbTray });
+
+        // Avalonia 自带的托盘菜单本身也是一个 Window（TrayPopupRoot），
+        // 一并纳入外部点击兜底，避免菜单偶尔残留。
+        Window.WindowOpenedEvent.AddClassHandler(typeof(Window), (sender, _) =>
+        {
+            if (sender is Window window
+                && window.GetType().Name.Contains("TrayPopupRoot", StringComparison.Ordinal))
+            {
+                TrayPopupDismisser.Track(window);
+            }
+        });
+    }
+
+    private static WindowIcon? LoadTrayIcon(string assetUri)
+    {
+        try
+        {
+            using var stream = Avalonia.Platform.AssetLoader.Open(new Uri(assetUri));
+            return new WindowIcon(stream);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"加载托盘图标失败：{assetUri}", ex);
+            return null;
+        }
+    }
+
+    /// <summary>深色任务栏用白线图标，浅色任务栏用黑线图标。</summary>
+    private static WindowIcon? LoadUsbTrayIcon() => LoadTrayIcon(SystemThemeWatcher.IsLightTaskbar
+        ? "avares://FluentUSB/Assets/tray-usb-black.ico"
+        : "avares://FluentUSB/Assets/tray-usb-white.ico");
+
+    private void OnSystemThemeChanged()
+    {
+        if (_usbTray is not null)
+            _usbTray.Icon = LoadUsbTrayIcon();
+    }
+
     // 托盘左键：按设置执行（显示主窗口 / 打开托盘菜单 / 打开设置 / 无操作）
     private void OnTrayIconClicked(object? sender, EventArgs e)
     {
@@ -419,13 +497,12 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// 左键打开托盘菜单：复用 Avalonia Win32 托盘实现里右键菜单的弹出逻辑。
+    /// 左键打开主托盘菜单：复用 Avalonia Win32 托盘实现里右键菜单的弹出逻辑。
     /// 该入口未公开，反射失败时退回到显示主窗口，避免左键无响应。
     /// </summary>
     private void OpenTrayMenu()
     {
-        var tray = TrayIcon.GetIcons(this)?.FirstOrDefault();
-        if (tray is not null && TryShowTrayMenu(tray))
+        if (_mainTray is not null && TryShowTrayMenu(_mainTray))
             return;
 
         ShowMainWindow();
@@ -460,45 +537,74 @@ public partial class App : Application
         }
     }
 
-    /// <summary>
-    /// 重建托盘右键菜单：每个 U 盘平铺显示名称、容量与「打开 / 弹出」，不再使用二级菜单。
-    /// </summary>
+    // U 盘插拔：同步主托盘菜单、U 盘托盘可见性与浮层
+    private void OnDrivesChanged()
+    {
+        RebuildTrayMenu();
+        UpdateUsbTray();
+    }
+
+    /// <summary>主托盘菜单只保留程序运行相关的项，U 盘信息交给独立的托盘图标。</summary>
     private void RebuildTrayMenu()
     {
-        var tray = TrayIcon.GetIcons(this)?.FirstOrDefault();
-        if (tray is null)
+        if (_mainTray is null)
             return;
 
         var menu = new NativeMenu();
         menu.Items.Add(CreateMenuItem("显示主窗口", ShowMainWindow));
         menu.Items.Add(CreateMenuItem("设置", () => OpenSettings()));
-
-        if (_mainViewModel.DriveList.Count > 0)
-        {
-            menu.Items.Add(new NativeMenuItemSeparator());
-
-            var first = true;
-            foreach (var drive in _mainViewModel.DriveList)
-            {
-                if (!first)
-                    menu.Items.Add(new NativeMenuItemSeparator());
-
-                first = false;
-
-                // 设备名与容量作为分组标题，不可点击
-                menu.Items.Add(new NativeMenuItem($"{drive.DisplayName} ({drive.DriveLetter})")
-                {
-                    IsEnabled = false,
-                });
-                menu.Items.Add(new NativeMenuItem(drive.SizeSummary) { IsEnabled = false });
-                menu.Items.Add(CreateMenuItem("打开", () => OpenExplorer(drive.Drive)));
-                menu.Items.Add(CreateMenuItem("弹出", () => _ = EjectDriveAsync(drive.Drive)));
-            }
-        }
-
         menu.Items.Add(new NativeMenuItemSeparator());
         menu.Items.Add(CreateMenuItem("退出", ExitApplication));
-        tray.Menu = menu;
+        _mainTray.Menu = menu;
+    }
+
+    /// <summary>有 U 盘时显示 U 盘托盘图标；全部拔出后隐藏并收起浮层。</summary>
+    private void UpdateUsbTray()
+    {
+        if (_usbTray is null)
+            return;
+
+        var count = _mainViewModel.DriveList.Count;
+        _usbTray.IsVisible = count > 0;
+        _usbTray.ToolTipText = count switch
+        {
+            0 => "U 盘",
+            1 => "1 个 U 盘已连接",
+            _ => $"{count} 个 U 盘已连接",
+        };
+
+        if (count == 0)
+        {
+            _usbTrayWindow?.Close();
+            _usbTrayWindow = null;
+        }
+    }
+
+    /// <summary>在光标附近弹出 U 盘信息浮层；重复点击时先收起。</summary>
+    private void ShowUsbTrayFlyout()
+    {
+        if (_mainViewModel.DriveList.Count == 0)
+            return;
+
+        if (_usbTrayWindow is { IsVisible: true } open)
+        {
+            open.Close();
+            return;
+        }
+
+        var window = new UsbTrayWindow
+        {
+            DataContext = _mainViewModel,
+        };
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_usbTrayWindow, window))
+                _usbTrayWindow = null;
+        };
+
+        _usbTrayWindow = window;
+        window.Show();
+        TrayPopupDismisser.Track(window);
     }
 
     private static NativeMenuItem CreateMenuItem(string header, Action action)
@@ -559,8 +665,10 @@ public partial class App : Application
             // 主动收敛界面：不依赖系统移除事件，避免事件缺失时列表与文件窗口残留
             OnUsbDriveRemoved(drive.DriveLetter);
 
-            ShowInfo("已安全弹出",
-                $"{drive.DriveLetter} {drive.DisplayName} 已安全弹出，现在可以拔出设备。");
+            // 成功提示走系统通知；拿不到托盘图标时回退到应用内小窗
+            var message = $"{drive.DriveLetter} {drive.DisplayName} 已安全弹出，现在可以拔出设备。";
+            if (_mainTray is null || !SystemToast.TryShow(_mainTray, "已安全弹出", message))
+                ShowInfo("已安全弹出", message);
             return;
         }
 

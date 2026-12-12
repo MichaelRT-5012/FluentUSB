@@ -208,14 +208,8 @@
     </Application.Styles>
 
     <!--
-        托盘图标：左键行为由设置决定，右键菜单在代码中按当前 U 盘动态生成
-        （见 App.RebuildTrayMenu，避免 XAML 静态菜单无法反映插拔）。
+        托盘图标在 App.CreateTrayIcons 中创建：
+        主托盘只保留程序运行相关菜单；U 盘托盘按插拔动态显示，
+        并使用自绘浮层（UsbTrayWindow）展示设备信息。
     -->
-    <TrayIcon.Icons>
-        <TrayIcons>
-            <TrayIcon Icon="/Assets/app.ico"
-                      ToolTipText="FluentUSB"
-                      Clicked="OnTrayIconClicked"/>
-        </TrayIcons>
-    </TrayIcon.Icons>
 </Application>

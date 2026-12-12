@@ -173,7 +173,7 @@
                                                 <TextBlock FontSize="12"
                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                            TextTrimming="CharacterEllipsis">
-                                                    <Run Text="{Binding SizeSummary}"/><Run Text=" · "/><Run Text="{Binding FormatText}"/>
+                                                    <Run Text="{Binding SizeSummary}"/><Run Text=" | "/><Run Text="{Binding FormatText}"/>
                                                 </TextBlock>
                                             </StackPanel>
 
