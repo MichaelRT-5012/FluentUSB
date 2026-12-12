@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
@@ -11,6 +12,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media.Transformation;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -64,6 +66,14 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     // 拖放过程中的文件路径缓存（一次拖放只解析一次）
     private List<string>? _dragFilePaths;
+
+    // 拖入反馈：顶部「当前目录」投放区 + 跟随指针的落点提示 + 接收区域高亮
+    private DispatcherTimer? _dropFeedbackHideTimer;
+    private bool _dropAffordanceVisible;
+    private bool _dropWindowRaised;
+
+    // 投放区展开后的高度（0 → 此值，把文件列表整体下推）
+    private const double DropZoneExpandedHeight = 64;
 
     // 「分组依据」二级菜单展开后的高度：5 行 × 34 + 上下留白
     private const double GroupByMenuHeight = 174;
@@ -149,6 +159,32 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
 
+        // 拖入反馈：投放区从上方展开（让文件列表下推），并淡入
+        DropZoneBand.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Visual.OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(120),
+                Easing = new CubicEaseOut(),
+            },
+            new DoubleTransition
+            {
+                Property = Layoutable.HeightProperty,
+                Duration = TimeSpan.FromMilliseconds(180),
+                Easing = new CubicEaseOut(),
+            },
+        };
+        DropFingerHint.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Visual.OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(120),
+                Easing = new CubicEaseOut(),
+            },
+        };
+
         // 窗口显示后才有句柄，此时才能应用原生背景效果
         Opened += (_, _) => BackdropService.Apply(this);
         ActualThemeVariantChanged += (_, _) => BackdropService.Apply(this);
@@ -157,6 +193,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             _rowTimer?.Stop();
             CancelTouchGesture();
             ClearDropHighlight();
+            HideDropAffordance(immediate: true);
             _viewModel.Rebuilt -= OnListRebuilt;
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             SortPopup.IsOpen = false;
@@ -439,17 +476,34 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     // ---------- 托管拖放（资源管理器 → 本窗口） ----------
 
-    /// <summary>拖放悬停进入：决定允许的效果并准备文件列表。</summary>
+    /// <summary>拖放悬停进入：决定允许的效果，并立刻显示可见的「可以松手」反馈。</summary>
     private void OnDragEnter(object? sender, DragEventArgs e)
     {
         _dragFilePaths = null;
         var paths = GetDragFilePaths(e);
+        var effects = ResolveDropEffects(paths);
 
         Log.Info($"拖放进入：文件 {paths.Count} 个，可写入={_viewModel.CanAcceptDrop}");
-        e.DragEffects = ResolveDropEffects(paths);
+        e.DragEffects = effects;
+
+        if (effects == DragDropEffects.None)
+        {
+            HideDropAffordance();
+            return;
+        }
+
+        // 只在本次拖放头一次进入时抬升窗口，避免子元素切换时反复调用
+        if (!_dropWindowRaised)
+        {
+            _dropWindowRaised = true;
+            BringToFront(activate: false);
+        }
+
+        UpdateDropAffordance(e.GetPosition(this),
+            e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 
-    /// <summary>拖放悬停移动：更新落点高亮。</summary>
+    /// <summary>拖放悬停移动：更新落点高亮、提示文字与跟随指针的小提示。</summary>
     private void OnDragOver(object? sender, DragEventArgs e)
     {
         var paths = GetDragFilePaths(e);
@@ -458,18 +512,24 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (e.DragEffects == DragDropEffects.None)
         {
             ClearDropHighlight();
+            HideDropAffordance();
             return;
         }
 
-        var (directory, row) = ResolveDropTargetFromClient(e.GetPosition(this));
-        SetDropHighlightRow(row);
+        UpdateDropAffordance(e.GetPosition(this),
+            e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 
-    /// <summary>拖放离开：清理高亮与缓存。</summary>
+    /// <summary>拖放离开：OLE 的 DragLeave 不携带坐标，事件位置仍是离开前的最后一点，
+    /// 不能据此判断是否真的离开了窗口；统一延迟收起，若紧接着又收到 Enter/Over 会取消。
+    /// </summary>
     private void OnDragLeave(object? sender, DragEventArgs e)
     {
         _dragFilePaths = null;
         ClearDropHighlight();
+        HideDropAffordance();
+
+        Log.Info("拖放离开：收起拖入提示");
     }
 
     /// <summary>放下文件：复制（或移动）到落点目录。</summary>
@@ -478,6 +538,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         var paths = GetDragFilePaths(e);
         _dragFilePaths = null;
         ClearDropHighlight();
+        HideDropAffordance(immediate: true);
 
         if (!_viewModel.CanAcceptDrop)
         {
@@ -493,12 +554,19 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
         }
 
-        var (directory, _) = ResolveDropTargetFromClient(e.GetPosition(this));
+        var position = e.GetPosition(this);
+        var (directory, _) = ResolveDropTargetFromClient(position);
+        if (IsOverDropZone(position))
+            directory = _viewModel.PathText;
         directory ??= _viewModel.PathText;
 
         // 资源管理器里按住 Shift 表示移动，默认复制
         var move = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         e.DragEffects = move ? DragDropEffects.Move : DragDropEffects.Copy;
+
+        // OLE 拖放的来源（资源管理器）一直保持前台，松手后不主动提升层级的话，
+        // 本窗口和随后的复制进度浮层会被压在来源窗口后面。
+        BringToFront(activate: true);
 
         Log.Info($"拖放落点：目标={directory}，文件数={paths.Count}，移动={move}");
         Log.Info($"拖放文件：{string.Join("、", paths.Take(10))}{(paths.Count > 10 ? " …" : string.Empty)}");
@@ -601,6 +669,181 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     {
         _dropRow?.Classes.Set("dropTarget", false);
         _dropRow = null;
+    }
+
+    /// <summary>
+    /// 更新拖入反馈：顶部「当前目录」投放区、落点高亮与跟随指针的小提示。
+    /// 触屏没有光标箭头变化，这层反馈是判断「拖上了」和「会放到哪」的唯一依据。
+    /// </summary>
+    private void UpdateDropAffordance(Point position, bool move)
+    {
+        EnsureDropAffordanceVisible();
+
+        var overZone = IsOverDropZone(position);
+        var (directory, row) = ResolveDropTargetFromClient(position);
+
+        // 投放区优先级最高：整条区域都落在当前目录，不受下方文件夹行影响
+        if (overZone)
+        {
+            directory = _viewModel.PathText;
+            row = null;
+        }
+
+        var targetName = TargetDisplayName(directory ?? _viewModel.PathText);
+        var currentName = TargetDisplayName(_viewModel.PathText);
+        var action = move ? "移动" : "复制";
+
+        DropZoneBand.Classes.Set("active", overZone);
+        DropZoneHighlight.IsVisible = !overZone && directory is not null;
+        SetDropHighlightRow(row);
+
+        DropZoneTitle.Text = overZone
+            ? $"松开以{action}到「{currentName}」中"
+            : $"拖动到此处以{action}到「{currentName}」中";
+        DropZoneSubtitle.Text = _viewModel.PathText;
+
+        DropFingerText.Text = $"{action}到「{targetName}」";
+        MoveDropFingerHint(position);
+    }
+
+    /// <summary>指针是否位于顶部「当前目录」投放区内。</summary>
+    private bool IsOverDropZone(Point position)
+    {
+        var point = this.TranslatePoint(position, DropZoneBand);
+        return point is { } p
+            && p.X >= 0 && p.Y >= 0
+            && p.X <= DropZoneBand.Bounds.Width
+            && p.Y <= DropZoneBand.Bounds.Height;
+    }
+
+    private void EnsureDropAffordanceVisible()
+    {
+        _dropFeedbackHideTimer?.Stop();
+        _dropFeedbackHideTimer = null;
+
+        if (_dropAffordanceVisible)
+            return;
+
+        _dropAffordanceVisible = true;
+
+        // 先把高度展开、透明度归零，再在布局完成后淡入：
+        // 投放区从上方撑开，文件列表被整体下推，半透明底色下面不会压住任何内容
+        DropZoneBand.Height = DropZoneExpandedHeight;
+        DropZoneBand.Opacity = 0;
+        DropFingerHint.Opacity = 0;
+
+        // 先让元素完成一次布局再改透明度，淡入才能稳定触发
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_dropAffordanceVisible)
+                return;
+
+            DropZoneBand.Opacity = 1;
+            DropFingerHint.Opacity = 1;
+        }, DispatcherPriority.Render);
+    }
+
+    private void HideDropAffordance(bool immediate = false)
+    {
+        _dropFeedbackHideTimer?.Stop();
+        _dropFeedbackHideTimer = null;
+        DropZoneHighlight.IsVisible = false;
+        DropZoneBand.Classes.Set("active", false);
+
+        if (immediate)
+        {
+            _dropAffordanceVisible = false;
+            _dropWindowRaised = false;
+            DropZoneBand.Height = 0;
+            DropZoneBand.Opacity = 0;
+            DropFingerHint.Opacity = 0;
+            return;
+        }
+
+        // 延迟收起：跨子元素时 Avalonia 会派发成对的 Leave/Enter，立即隐藏会闪烁
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(140) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            _dropAffordanceVisible = false;
+            _dropWindowRaised = false;
+            DropZoneBand.Height = 0;
+            DropZoneBand.Opacity = 0;
+            DropFingerHint.Opacity = 0;
+        };
+        _dropFeedbackHideTimer = timer;
+        timer.Start();
+    }
+
+    private void MoveDropFingerHint(Point position)
+    {
+        var width = DropFingerHint.Bounds.Width > 0 ? DropFingerHint.Bounds.Width : 200;
+        var height = DropFingerHint.Bounds.Height > 0 ? DropFingerHint.Bounds.Height : 28;
+
+        // 默认放在指针右上方，靠近窗口边缘时自动避让
+        var x = position.X + 18;
+        var y = position.Y - height - 14;
+
+        if (y < 8)
+            y = position.Y + 24;
+
+        var maxX = Math.Max(8, Bounds.Width - width - 8);
+        var maxY = Math.Max(8, Bounds.Height - height - 8);
+
+        Canvas.SetLeft(DropFingerHint, Math.Clamp(x, 8, maxX));
+        Canvas.SetTop(DropFingerHint, Math.Clamp(y, 8, maxY));
+    }
+
+    private string TargetDisplayName(string directory)
+    {
+        var trimmed = directory.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var root = _viewModel.Drive.RootPath.TrimEnd(
+            Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        if (string.Equals(trimmed, root, StringComparison.OrdinalIgnoreCase))
+            return _viewModel.DriveName;
+
+        var name = Path.GetFileName(trimmed);
+        return string.IsNullOrWhiteSpace(name) ? trimmed : name;
+    }
+
+    // ---------- Win32：拖放期间提升窗口层级 ----------
+
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoActivate = 0x0010;
+
+    private static readonly IntPtr HwndTop = IntPtr.Zero;
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+        int x, int y, int cx, int cy, uint uFlags);
+
+    /// <summary>
+    /// 把窗口提到 z 序最前。拖入过程中不抢焦点，只抬升层级；
+    /// 松手后再尝试取得前台焦点，保证复制进度浮层不会被来源窗口压住。
+    /// </summary>
+    private void BringToFront(bool activate)
+    {
+        try
+        {
+            if (TryGetPlatformHandle() is not { } handle || handle.Handle == IntPtr.Zero)
+                return;
+
+            SetWindowPos(handle.Handle, HwndTop, 0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoActivate);
+
+            if (activate && !SetForegroundWindow(handle.Handle))
+                Log.Info("拖放结束后窗口未能取得前台焦点，已仅提升层级");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("提升文件浏览器窗口层级失败", ex);
+        }
     }
 
     /// <summary>

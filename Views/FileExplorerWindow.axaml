@@ -297,6 +297,19 @@
             <Setter Property="BoxShadow" Value="0 12 32 -8 #66000000"/>
         </Style>
 
+        <!-- 拖入文件：顶部「当前目录」投放区（松手始终落到当前目录） -->
+        <Style Selector="Border.DropZoneBand">
+            <Setter Property="Background" Value="#0D1E90FF"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="00:00:00.12"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.DropZoneBand.active">
+            <Setter Property="Background" Value="#261E90FF"/>
+        </Style>
+
         <!-- 文件行 -->
         <Style Selector="Border.FileRow">
             <Setter Property="CornerRadius" Value="4"/>
@@ -456,7 +469,7 @@
 
     <Border x:Name="Surface" Background="Transparent"
             DragDrop.AllowDrop="True">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*">
 
             <!-- 工具栏：导航 + 盘符标识 + 盘名 + 当前路径，右侧项目数 -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,16,20,10">
@@ -948,8 +961,37 @@
                 </Grid>
             </Border>
 
+            <!-- 拖入文件：从上方展开的「当前目录」投放区，展开时把文件列表整体下推 -->
+            <Border x:Name="DropZoneBand" Grid.Row="4" Classes="DropZoneBand"
+                    IsHitTestVisible="False" Opacity="0" Height="0" ClipToBounds="True"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Top"
+                    Margin="16,0,16,0" CornerRadius="8" Padding="16,0">
+                <Grid>
+                    <Rectangle Stroke="{DynamicResource SystemControlBackgroundAccentBrush}"
+                               StrokeThickness="1.5" StrokeDashArray="4,3"
+                               RadiusX="8" RadiusY="8"/>
+                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Grid Width="36" Height="36" VerticalAlignment="Center">
+                            <Border CornerRadius="18" Background="#261E90FF"/>
+                            <TextBlock Text="&#xE8C8;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="16" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+                        </Grid>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="DropZoneTitle" Text="拖动到此处以复制到文件夹中"
+                                       FontSize="14" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="DropZoneSubtitle" Text=""
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- 文件列表 / 空状态 -->
-            <Grid Grid.Row="4" Margin="16,6,16,12" PointerPressed="OnListBackgroundPressed">
+            <Grid Grid.Row="5" Margin="16,6,16,12" PointerPressed="OnListBackgroundPressed">
                 <ScrollViewer IsVisible="{Binding HasItems}"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
@@ -973,10 +1015,18 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                HorizontalAlignment="Center" Margin="0,2,0,0"/>
                 </StackPanel>
+
+                <!-- 拖入文件：当前目录作为落点时的整块高亮（触屏看不到光标，需要明显反馈） -->
+                <Panel x:Name="DropZoneHighlight" IsVisible="False" IsHitTestVisible="False">
+                    <Border Background="#141E90FF" CornerRadius="6"/>
+                    <Rectangle Stroke="{DynamicResource SystemControlBackgroundAccentBrush}"
+                               StrokeThickness="1.5" StrokeDashArray="4,3"
+                               RadiusX="6" RadiusY="6"/>
+                </Panel>
             </Grid>
 
             <!-- 文件操作进度浮层（复制 / 移动 / 删除） -->
-            <Grid Grid.RowSpan="4" Panel.ZIndex="20" IsVisible="{Binding IsOperationInProgress}"
+            <Grid Grid.RowSpan="6" Panel.ZIndex="20" IsVisible="{Binding IsOperationInProgress}"
                   Background="#66000000">
                 <Border Classes="DialogCard" Width="430"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1036,7 +1086,7 @@
             </Grid>
 
             <!-- 删除确认浮层 -->
-            <Grid Grid.RowSpan="4" Panel.ZIndex="10" IsVisible="{Binding IsDeletePromptVisible}"
+            <Grid Grid.RowSpan="6" Panel.ZIndex="10" IsVisible="{Binding IsDeletePromptVisible}"
                   Background="#66000000">
                 <Border Classes="DialogCard" Width="360"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1055,7 +1105,7 @@
             </Grid>
 
             <!-- 重命名浮层 -->
-            <Grid Grid.RowSpan="4" Panel.ZIndex="10" IsVisible="{Binding IsRenamePromptVisible}"
+            <Grid Grid.RowSpan="6" Panel.ZIndex="10" IsVisible="{Binding IsRenamePromptVisible}"
                   Background="#66000000">
                 <Border Classes="DialogCard" Width="360"
                         HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1072,6 +1122,21 @@
                     </StackPanel>
                 </Border>
             </Grid>
+
+            <!-- 拖入文件：跟随指针的落点提示（触屏上代替鼠标光标变化的反馈） -->
+            <Canvas x:Name="DropFingerLayer" Grid.RowSpan="6" Panel.ZIndex="6"
+                    IsHitTestVisible="False">
+                <Border x:Name="DropFingerHint" Opacity="0"
+                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"
+                        CornerRadius="4" Padding="8,4" BoxShadow="0 6 16 -4 #66000000">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                   FontSize="12" Foreground="White" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="DropFingerText" Text="复制到此处" FontSize="12"
+                                   Foreground="White" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Canvas>
         </Grid>
     </Border>
 </Window>
