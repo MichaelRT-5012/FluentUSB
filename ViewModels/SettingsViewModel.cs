@@ -55,6 +55,15 @@ public sealed class BackdropOptionViewModel : ObservableObject
 /// </summary>
 public partial class SettingsViewModel : ObservableObject
 {
+    /// <summary>侧边栏分类序号（与视图中的面板/导航按钮一一对应）。</summary>
+    public const int SectionGeneral = 0;
+
+    public const int SectionAppearance = 1;
+
+    public const int SectionUpdate = 2;
+
+    public const int SectionAbout = 3;
+
     private bool _synchronizing;
 
     public SettingsViewModel()
@@ -62,6 +71,7 @@ public partial class SettingsViewModel : ObservableObject
         var settings = SettingsStore.Current;
         var capabilities = BackdropService.Capabilities;
         _systemLocationPath = settings.SystemLocationPath;
+        Updates = new UpdateViewModel();
 
         foreach (var kind in Enum.GetValues<BackdropKind>())
         {
@@ -82,10 +92,8 @@ public partial class SettingsViewModel : ObservableObject
         SettingsFolderPath = Path.GetDirectoryName(SettingsStore.SettingsFilePath) ?? string.Empty;
         LogFolderPath = Log.DirectoryPath;
 
-        var version = typeof(SettingsViewModel).Assembly.GetName().Version;
-        VersionText = version is null
-            ? "版本 0.1.0"
-            : $"版本 {version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
+        // 正式版/Beta 取 tag 版本；nightly 构建显示注入的 Nightly 标签
+        VersionText = $"版本 {UpdateService.CurrentBuild.DisplayVersion}";
 
         // 便于确认当前运行的是哪次构建
         try
@@ -122,9 +130,12 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>插入弹窗的可选背景效果（仅整窗式生效）。</summary>
     public ObservableCollection<BackdropOptionViewModel> ToastBackdropOptions { get; } = [];
 
-    /// <summary>侧边栏当前分类：0 通用 / 1 外观 / 2 关于。</summary>
+    /// <summary>「更新」分类的状态与操作。</summary>
+    public UpdateViewModel Updates { get; }
+
+    /// <summary>侧边栏当前分类：0 通用 / 1 外观 / 2 更新 / 3 关于。</summary>
     [ObservableProperty]
-    private int _sectionIndex = 1;
+    private int _sectionIndex = SectionAppearance;
 
     /// <summary>「背景效果」卡片是否展开；默认收起，点击标题行后展开。</summary>
     [ObservableProperty]
@@ -146,23 +157,27 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty]
     private int _trayClickIndex;
 
-    public bool IsGeneralSection => SectionIndex == 0;
+    public bool IsGeneralSection => SectionIndex == SectionGeneral;
 
-    public bool IsAppearanceSection => SectionIndex == 1;
+    public bool IsAppearanceSection => SectionIndex == SectionAppearance;
 
-    public bool IsAboutSection => SectionIndex == 2;
+    public bool IsUpdateSection => SectionIndex == SectionUpdate;
+
+    public bool IsAboutSection => SectionIndex == SectionAbout;
 
     public string SectionTitle => SectionIndex switch
     {
-        0 => "通用",
-        2 => "关于",
+        SectionGeneral => "通用",
+        SectionUpdate => "更新",
+        SectionAbout => "关于",
         _ => "外观",
     };
 
     public string SectionDescription => SectionIndex switch
     {
-        0 => "启动方式与系统集成",
-        2 => "版本信息与运行环境",
+        SectionGeneral => "启动方式与系统集成",
+        SectionUpdate => "版本检查与更新频道",
+        SectionAbout => "版本信息与运行环境",
         _ => "窗口背景、主题与插入提示",
     };
 
@@ -184,6 +199,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsGeneralSection));
         OnPropertyChanged(nameof(IsAppearanceSection));
+        OnPropertyChanged(nameof(IsUpdateSection));
         OnPropertyChanged(nameof(IsAboutSection));
         OnPropertyChanged(nameof(SectionTitle));
         OnPropertyChanged(nameof(SectionDescription));
@@ -354,15 +370,19 @@ public partial class SettingsViewModel : ObservableObject
 
     /// <summary>切换到「通用」分类。</summary>
     [RelayCommand]
-    private void ShowGeneral() => SectionIndex = 0;
+    private void ShowGeneral() => SectionIndex = SectionGeneral;
 
     /// <summary>切换到「外观」分类。</summary>
     [RelayCommand]
-    private void ShowAppearance() => SectionIndex = 1;
+    private void ShowAppearance() => SectionIndex = SectionAppearance;
+
+    /// <summary>切换到「更新」分类。</summary>
+    [RelayCommand]
+    private void ShowUpdate() => SectionIndex = SectionUpdate;
 
     /// <summary>切换到「关于」分类。</summary>
     [RelayCommand]
-    private void ShowAbout() => SectionIndex = 2;
+    private void ShowAbout() => SectionIndex = SectionAbout;
 
     /// <summary>展开/收起「背景效果」选项列表。</summary>
     [RelayCommand]
@@ -377,6 +397,8 @@ public partial class SettingsViewModel : ObservableObject
             Backdrop = BackdropService.Capabilities.PreferredDefault,
             ToastBackdrop = BackdropService.Capabilities.PreferredDefault,
             ShowMainWindowOnStartup = SettingsStore.Current.ShowMainWindowOnStartup,
+            CheckUpdatesOnStartup = true,
+            UpdateChannel = UpdateChannelPreference.Auto,
         };
 
         SettingsStore.Reset(defaults);
@@ -400,6 +422,7 @@ public partial class SettingsViewModel : ObservableObject
 
         _synchronizing = false;
         UpdateOpacityAvailability();
+        Updates.ReloadFromSettings();
 
         SettingsStore.NotifyAppearance();
         SettingsStore.NotifySurface();

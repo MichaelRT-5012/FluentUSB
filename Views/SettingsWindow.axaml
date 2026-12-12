@@ -176,6 +176,12 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
         </Style>
+        <!-- 更新页顶部主图标：与 ClassIsland 更新页一致的 48px 大图标 -->
+        <Style Selector="TextBlock.HeroIcon">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="40"/>
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+        </Style>
     </Window.Styles>
 
     <Border x:Name="Surface"
@@ -222,6 +228,15 @@
                                 <Grid ColumnDefinitions="20,*" Margin="12,0,0,0">
                                     <TextBlock Text="&#xE713;" Classes="NavIcon"/>
                                     <TextBlock Grid.Column="1" Text="通用" FontSize="14"
+                                               Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Button>
+                            <Button x:Name="NavUpdate" Classes="Nav"
+                                    Classes.selected="{Binding IsUpdateSection}"
+                                    Command="{Binding ShowUpdateCommand}">
+                                <Grid ColumnDefinitions="20,*" Margin="12,0,0,0">
+                                    <TextBlock Text="&#xE896;" Classes="NavIcon"/>
+                                    <TextBlock Grid.Column="1" Text="更新" FontSize="14"
                                                Margin="12,0,0,0" VerticalAlignment="Center"/>
                                 </Grid>
                             </Button>
@@ -608,6 +623,118 @@
                                                                  Value="{Binding PopupDurationSeconds, Mode=TwoWay}"/>
                                         </StackPanel>
                                     </Grid>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- 更新 -->
+                            <StackPanel x:Name="UpdateSection" Classes="settings-container"
+                                        Margin="0,0,10,12" IsVisible="False"
+                                        controls:IntroAnimation.Enabled="True">
+
+                                <!-- 顶部主区域：对齐 ClassIsland 更新页的大图标 + 大标题 + 操作按钮 -->
+                                <Grid ColumnDefinitions="Auto,*" Margin="0,4,0,4">
+                                    <TextBlock Text="&#xE896;" Classes="HeroIcon"
+                                               VerticalAlignment="Top" Margin="0,4,0,0"/>
+                                    <StackPanel Grid.Column="1" Margin="16,0,0,0" Spacing="3">
+                                        <TextBlock Text="{Binding Updates.StatusText}"
+                                                   FontSize="24" FontWeight="Medium"
+                                                   TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Updates.StatusDetail}" Classes="Caption"
+                                                   IsVisible="{Binding !Updates.IsAheadOfChannel}"/>
+                                        <TextBlock Text="{Binding Updates.AheadOfChannelMessage}"
+                                                   FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource UpdateSuccessBrush}"
+                                                   IsVisible="{Binding Updates.IsAheadOfChannel}"/>
+                                        <TextBlock Text="{Binding Updates.LastCheckedText}"
+                                                   Classes="CaptionTertiary"/>
+
+                                        <ProgressBar Height="3" IsIndeterminate="True" Margin="0,4,0,0"
+                                                     IsVisible="{Binding Updates.IsChecking}"/>
+                                        <ProgressBar Height="3" Minimum="0" Maximum="100"
+                                                     Value="{Binding Updates.DownloadProgress}"
+                                                     Margin="0,4,0,0"
+                                                     IsVisible="{Binding Updates.IsDownloading}"/>
+
+                                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+                                            <Button Content="{Binding Updates.CheckButtonText}"
+                                                    Command="{Binding Updates.CheckCommand}"
+                                                    IsEnabled="{Binding Updates.CanCheck}"
+                                                    Padding="14,6" FontSize="13"/>
+                                            <Button Classes="accent" Content="强制更新"
+                                                    Command="{Binding Updates.ForceInstallUpdateCommand}"
+                                                    Padding="14,6" FontSize="13"
+                                                    IsVisible="{Binding Updates.CanForceInstall}"/>
+                                            <Button Classes="accent" Content="下载并安装"
+                                                    Command="{Binding Updates.InstallUpdateCommand}"
+                                                    Padding="14,6" FontSize="13"
+                                                    IsVisible="{Binding Updates.CanInstall}"/>
+                                            <Button Classes="accent" Content="重启并应用"
+                                                    Command="{Binding Updates.RestartToApplyCommand}"
+                                                    Padding="14,6" FontSize="13"
+                                                    IsVisible="{Binding Updates.IsUpdateReady}"/>
+                                            <Button Content="发行说明"
+                                                    Command="{Binding Updates.OpenReleasePageCommand}"
+                                                    Padding="14,6" FontSize="13"
+                                                    IsVisible="{Binding Updates.IsUpdateAvailable}"/>
+                                        </StackPanel>
+
+                                        <TextBlock Text="{Binding Updates.ReleaseNotes}" Classes="Caption"
+                                                   Margin="0,4,0,0" MaxHeight="120"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   IsVisible="{Binding Updates.IsUpdateAvailable}"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE713;" Classes="GroupIcon"/>
+                                    <TextBlock Text="更新选项" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE895;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="启动时自动检查更新" Classes="RowLabel"/>
+                                            <TextBlock Text="发现新版本时弹出提示" Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding Updates.AutoCheckOnStartup, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <StackPanel Spacing="4">
+                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                            <TextBlock Text="&#xE8D7;" Classes="RowIcon"/>
+                                            <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Text="更新频道" Classes="RowLabel"/>
+                                                <TextBlock Text="{Binding Updates.ChannelDescription}"
+                                                           Classes="Caption"/>
+                                            </StackPanel>
+                                            <ComboBox Grid.Column="2" Width="170"
+                                                      SelectedIndex="{Binding Updates.ChannelIndex, Mode=TwoWay}">
+                                                <ComboBoxItem Content="自动（跟随构建）"/>
+                                                <ComboBoxItem Content="正式版"/>
+                                                <ComboBoxItem Content="Beta"/>
+                                                <ComboBoxItem Content="Nightly"/>
+                                            </ComboBox>
+                                        </Grid>
+                                        <TextBlock Text="beta版本可能存在一些影响使用的问题，请谨慎应用于生产环境中"
+                                                   FontSize="12" TextWrapping="Wrap"
+                                                   Margin="40,0,0,0"
+                                                   Foreground="{DynamicResource UpdateWarningBrush}"
+                                                   IsVisible="{Binding Updates.ShowBetaWarning}"/>
+                                        <TextBlock Text="nightly可能包含未完工的功能和大量问题，不建议将其应用到生产环境中！"
+                                                   FontSize="12" TextWrapping="Wrap"
+                                                   Margin="40,0,0,0"
+                                                   Foreground="{DynamicResource UpdateDangerBrush}"
+                                                   IsVisible="{Binding Updates.ShowNightlyWarning}"/>
+                                    </StackPanel>
                                 </Border>
                             </StackPanel>
 

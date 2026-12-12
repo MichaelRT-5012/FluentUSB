@@ -127,11 +127,12 @@ public partial class SettingsWindow : Window, IAppearanceHost
         }, TaskScheduler.Default);
     }
 
-    /// <summary>分类序号对应的内容面板：0 通用 / 1 外观 / 2 关于。</summary>
+    /// <summary>分类序号对应的内容面板：0 通用 / 1 外观 / 2 更新 / 3 关于。</summary>
     private StackPanel SectionPanel(int index) => index switch
     {
         0 => GeneralSection,
         1 => AppearanceSection,
+        2 => UpdateSection,
         _ => AboutSection,
     };
 
@@ -140,6 +141,7 @@ public partial class SettingsWindow : Window, IAppearanceHost
     {
         0 => NavGeneral,
         1 => NavAppearance,
+        2 => NavUpdate,
         _ => NavAbout,
     };
 

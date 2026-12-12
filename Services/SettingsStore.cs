@@ -132,6 +132,9 @@ internal static class SettingsStore
         if (!Enum.IsDefined(settings.TrayClickAction))
             settings.TrayClickAction = TrayClickAction.ShowMainWindow;
 
+        if (!Enum.IsDefined(settings.UpdateChannel))
+            settings.UpdateChannel = UpdateChannelPreference.Auto;
+
         settings.SurfaceOpacity = Math.Clamp(settings.SurfaceOpacity, 0.4, 1.0);
         settings.ToastOpacity = Math.Clamp(settings.ToastOpacity, 0.4, 1.0);
         settings.PopupMargin = Math.Clamp(settings.PopupMargin, 4, 64);

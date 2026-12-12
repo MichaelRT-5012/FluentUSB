@@ -105,4 +105,10 @@ public sealed class AppSettings
     /// <summary>主窗口「打开系统位置」按钮打开的文件夹。</summary>
     public string SystemLocationPath { get; set; } =
         Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+    /// <summary>启动时自动检查更新，发现新版本时用提示弹窗通知。</summary>
+    public bool CheckUpdatesOnStartup { get; set; } = true;
+
+    /// <summary>更新频道偏好；Auto 表示跟随当前构建的频道。</summary>
+    public UpdateChannelPreference UpdateChannel { get; set; } = UpdateChannelPreference.Auto;
 }

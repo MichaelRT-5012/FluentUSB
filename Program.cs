@@ -32,6 +32,9 @@ sealed class Program
 
         try
         {
+            // 上次自动更新可能留下 .old 程序与下载缓存，启动后尽早清理
+            UpdateDeploymentService.CleanupAtStartup();
+
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         catch (Exception ex)

@@ -31,6 +31,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private OobeWindow? _oobeWindow;
     private InstanceConflictWindow? _conflictWindow;
+    private UpdateToastWindow? _updateToast;
     private UsbDeviceMonitor? _usbMonitor;
     private readonly List<MessageWindow> _messageWindows = [];
 
@@ -86,6 +87,8 @@ public partial class App : Application
         // 托盘菜单要反映启动时已连接的 U 盘，因此启动即枚举一次
         RebuildTrayMenu();
         _mainViewModel.RefreshDrives();
+
+        ScheduleStartupUpdateCheck();
 
         Log.Info($"FluentUSB 已启动，背景={SettingsStore.Current.Backdrop}，系统={BackdropService.Capabilities.Description}");
 
@@ -185,6 +188,9 @@ public partial class App : Application
         foreach (var toast in _usbToasts)
             yield return toast;
 
+        if (_updateToast is not null)
+            yield return _updateToast;
+
         foreach (var message in _messageWindows)
             yield return message;
     }
@@ -208,9 +214,51 @@ public partial class App : Application
         };
     }
 
-    /// <summary>启动 U 盘插拔监听（M1：插入弹窗提示，点击一键打开）。</summary>
-    private void StartUsbMonitor()
+    /// <summary>按设置延迟检查更新：发现新版本时弹提示窗，失败或已是最新时静默。</summary>
+    private void ScheduleStartupUpdateCheck()
     {
+        if (!SettingsStore.Current.CheckUpdatesOnStartup)
+            return;
+
+        // 延后几秒再查，避免和窗口、托盘初始化抢网络与 UI 线程
+        DispatcherTimer.RunOnce(() => _ = CheckForUpdatesOnStartupAsync(), TimeSpan.FromSeconds(3));
+    }
+
+    private async Task CheckForUpdatesOnStartupAsync()
+    {
+        try
+        {
+            var channel = UpdateService.ResolveChannel(SettingsStore.Current.UpdateChannel);
+            var result = await UpdateService.CheckAsync(channel);
+
+            if (!result.Success || !result.IsNewer || result.Latest is null)
+                return;
+
+            ShowUpdateToast(result.Latest);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("启动时检查更新失败", ex);
+        }
+    }
+
+    private void ShowUpdateToast(ReleaseInfo release)
+    {
+        _updateToast?.Dismiss();
+
+        var toast = new UpdateToastWindow(release);
+        toast.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_updateToast, toast))
+                _updateToast = null;
+        };
+
+        _updateToast = toast;
+        toast.Show();
+    }
+
+    /// <summary>启动 U 盘插拔监听（M1：插入弹窗提示，点击一键打开）。</summary>
+    private void StartUsbMonitor()    {
         try
         {
             _usbMonitor = new UsbDeviceMonitor();
@@ -423,7 +471,7 @@ public partial class App : Application
 
         var menu = new NativeMenu();
         menu.Items.Add(CreateMenuItem("显示主窗口", ShowMainWindow));
-        menu.Items.Add(CreateMenuItem("设置", OpenSettings));
+        menu.Items.Add(CreateMenuItem("设置", () => OpenSettings()));
 
         if (_mainViewModel.DriveList.Count > 0)
         {
@@ -655,11 +703,14 @@ public partial class App : Application
         window.Activate();
     }
 
-    /// <summary>打开设置窗口（托盘菜单与主窗口齿轮共用同一个实例）。</summary>
-    public void OpenSettings()
+    /// <summary>打开设置窗口（托盘菜单、主窗口齿轮与更新提示共用同一个实例）。</summary>
+    internal void OpenSettings(int sectionIndex = SettingsViewModel.SectionAppearance)
     {
         if (_settingsWindow is not null)
         {
+            if (_settingsWindow.DataContext is SettingsViewModel viewModel)
+                viewModel.SectionIndex = sectionIndex;
+
             if (!_settingsWindow.IsVisible)
                 _settingsWindow.Show();
 
@@ -668,7 +719,10 @@ public partial class App : Application
             return;
         }
 
-        var window = new SettingsWindow { DataContext = new SettingsViewModel() };
+        var window = new SettingsWindow
+        {
+            DataContext = new SettingsViewModel { SectionIndex = sectionIndex },
+        };
         window.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow = window;
 

@@ -55,6 +55,11 @@
                     <!-- 悬停/选中等弱背景 -->
                     <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#09000000" />
                     <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#0F000000" />
+                    <!-- 更新频道警示文字：浅色下用深黄/深红，保证对比度 -->
+                    <SolidColorBrush x:Key="UpdateWarningBrush" Color="#9D5D00" />
+                    <SolidColorBrush x:Key="UpdateDangerBrush" Color="#C42B1C" />
+                    <!-- 更新页的成功提示（彩蛋二的绿色文字） -->
+                    <SolidColorBrush x:Key="UpdateSuccessBrush" Color="#0F7B0F" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <!-- 强调色：DodgerBlue（暗色下保持一致，与 ClassIsland 相同） -->
@@ -83,6 +88,11 @@
                     <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="#87FFFFFF" />
                     <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="#0FFFFFFF" />
                     <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#15FFFFFF" />
+                    <!-- 更新频道警示文字：暗色下用亮黄/亮红 -->
+                    <SolidColorBrush x:Key="UpdateWarningBrush" Color="#FCE100" />
+                    <SolidColorBrush x:Key="UpdateDangerBrush" Color="#FF99A4" />
+                    <!-- 更新页的成功提示（彩蛋二的绿色文字） -->
+                    <SolidColorBrush x:Key="UpdateSuccessBrush" Color="#6CCB5F" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
