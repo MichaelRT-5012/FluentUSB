@@ -94,6 +94,8 @@ jobs:
             -p:PublishSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=none `
+            -p:BuildChannel=nightly `
+            -p:BuildTag=${{ needs.check.outputs.tag }} `
             -o "out/${{ matrix.rid }}"
 
           $exe = "out/${{ matrix.rid }}/FluentUSB.exe"

@@ -17,6 +17,23 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
 
+  <!--
+    nightly 工作流通过 -p:BuildChannel=nightly -p:BuildTag=Nightly-... 注入构建标识，
+    更新页据此识别频道与比较 nightly 版本；正式版/Beta 只依赖 <Version>。
+  -->
+  <ItemGroup Condition="'$(BuildChannel)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>FluentUSB.Channel</_Parameter1>
+      <_Parameter2>$(BuildChannel)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup Condition="'$(BuildTag)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>FluentUSB.BuildTag</_Parameter1>
+      <_Parameter2>$(BuildTag)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
   <!-- 参考用的 ClassIsland 源码放在仓库内，不能被当作本项目的编译/XAML 资源 -->
   <ItemGroup>
     <Compile Remove="ClassIsland-master\**" />
