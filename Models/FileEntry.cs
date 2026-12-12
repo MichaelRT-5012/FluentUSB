@@ -23,10 +23,16 @@ public enum FileGroupBy
 }
 
 /// <summary>
+/// 文件浏览器列表中的一行：文件/文件夹（<see cref="FileEntry"/>）或分组标题（FileGroupRow）。
+/// 封闭层次结构：只在本程序集内派生，编译器能对所有行类型做穷尽检查。
+/// </summary>
+public closed class FileListItem : ObservableObject;
+
+/// <summary>
 /// 文件浏览器中的一行（文件夹或文件）。
 /// 字段与真实文件系统的 DirectoryInfo / FileInfo 对齐；示例盘的路径为虚拟的 DEMO:\ 路径。
 /// </summary>
-public sealed partial class FileEntry : ObservableObject
+public sealed partial class FileEntry : FileListItem
 {
     public FileEntry(string path, string name, bool isDirectory, DateTime modified, long size)
     {
@@ -35,6 +41,12 @@ public sealed partial class FileEntry : ObservableObject
         IsDirectory = isDirectory;
         Modified = modified;
         Size = size;
+
+        // 展示文本只依赖构造参数，提前算好：列表绑定时不必反复格式化与查扩展名
+        ModifiedText = modified.ToString("yyyy/MM/dd HH:mm");
+        SizeText = isDirectory ? string.Empty : ByteSize.Format(size);
+        TypeText = isDirectory ? "文件夹" : DescribeType(name);
+        IconGlyph = GlyphOf(name, isDirectory);
     }
 
     /// <summary>完整路径，用于打开、复制、删除等操作。</summary>
@@ -48,35 +60,34 @@ public sealed partial class FileEntry : ObservableObject
 
     public long Size { get; }
 
-    public string ModifiedText => Modified.ToString("yyyy/MM/dd HH:mm");
+    public string ModifiedText { get; }
 
-    public string SizeText => IsDirectory ? string.Empty : FormatBytes(Size);
+    public string SizeText { get; }
 
-    public string TypeText => IsDirectory ? "文件夹" : DescribeType(Name);
+    public string TypeText { get; }
 
     /// <summary>Segoe Fluent Icons 图标码位，按文件类别区分。</summary>
-    public string IconGlyph
-    {
-        get
-        {
-            if (IsDirectory)
-                return "\uE8B7";
-
-            return System.IO.Path.GetExtension(Name).ToLowerInvariant() switch
-            {
-                ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" or ".svg" => "\uEB9F",
-                ".mp4" or ".mkv" or ".mov" or ".avi" => "\uE714",
-                ".mp3" or ".flac" or ".wav" or ".m4a" => "\uE8D6",
-                ".zip" or ".rar" or ".7z" => "\uE7B8",
-                ".exe" or ".msi" => "\uE7EF",
-                _ => "\uE8A5",
-            };
-        }
-    }
+    public string IconGlyph { get; }
 
     /// <summary>是否被选中（供复制/删除等命令使用）。</summary>
     [ObservableProperty]
     private bool _isSelected;
+
+    private static string GlyphOf(string name, bool isDirectory)
+    {
+        if (isDirectory)
+            return "\uE8B7";
+
+        return System.IO.Path.GetExtension(name).ToLowerInvariant() switch
+        {
+            ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp" or ".svg" => "\uEB9F",
+            ".mp4" or ".mkv" or ".mov" or ".avi" => "\uE714",
+            ".mp3" or ".flac" or ".wav" or ".m4a" => "\uE8D6",
+            ".zip" or ".rar" or ".7z" => "\uE7B8",
+            ".exe" or ".msi" => "\uE7EF",
+            _ => "\uE8A5",
+        };
+    }
 
     private static string DescribeType(string name)
     {
@@ -97,20 +108,5 @@ public sealed partial class FileEntry : ObservableObject
             ".msi" => "Windows 安装包",
             _ => $"{extension.TrimStart('.').ToUpperInvariant()} 文件",
         };
-    }
-
-    private static readonly string[] ByteUnits = ["B", "KB", "MB", "GB", "TB"];
-
-    private static string FormatBytes(long bytes)
-    {
-        double size = bytes;
-        var unit = 0;
-        while (size >= 1024 && unit < ByteUnits.Length - 1)
-        {
-            size /= 1024;
-            unit++;
-        }
-
-        return $"{size:0.#} {ByteUnits[unit]}";
     }
 }

@@ -22,12 +22,6 @@ internal static class SettingsStore
     /// <summary>设置文件位置（设置页「关于」中展示）。</summary>
     public static string SettingsFilePath => FilePath;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
-    };
-
     private static DispatcherTimer? _saveTimer;
 
     public static AppSettings Current { get; private set; } = new();
@@ -55,7 +49,8 @@ internal static class SettingsStore
             if (LoadedFromDisk)
             {
                 var json = File.ReadAllText(FilePath);
-                Current = Sanitize(JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings());
+                Current = Sanitize(
+                    JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings) ?? new AppSettings());
             }
 
             Log.Info($"设置已加载：背景={Current.Backdrop}，主题={Current.Theme}");
@@ -109,7 +104,7 @@ internal static class SettingsStore
         try
         {
             Directory.CreateDirectory(SettingsDirectory);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOptions));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, SettingsJsonContext.Default.AppSettings));
         }
         catch (Exception ex)
         {
@@ -165,4 +160,14 @@ internal static class SettingsStore
         _saveTimer.Stop();
         _saveTimer.Start();
     }
+}
+
+/// <summary>
+/// 设置文件的 JSON 源生成上下文：序列化走编译期生成的代码，
+/// 不依赖反射，冷启动更快，也便于后续启用裁剪或 Native AOT。
+/// </summary>
+[JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(AppSettings))]
+internal sealed partial class SettingsJsonContext : JsonSerializerContext
+{
 }

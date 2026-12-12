@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -6,32 +7,20 @@ using FluentUSB.Models;
 
 namespace FluentUSB.Services;
 
-/// <summary>单个盘符的探测结果。</summary>
-internal enum UsbProbeState
-{
-    /// <summary>盘符还没出现（刚插入时系统尚未完成挂载），可以稍后重试。</summary>
-    NotPresent,
+/// <summary>盘符还没出现（刚插入时系统尚未完成挂载），可以稍后重试。</summary>
+internal sealed record UsbDriveAbsent;
 
-    /// <summary>盘符存在，但不是 USB 存储设备，直接忽略。</summary>
-    NotUsb,
+/// <summary>盘符存在，但不是 USB 存储设备，直接忽略。</summary>
+internal sealed record UsbDriveNotUsb;
 
-    /// <summary>是 USB 存储设备，但尚未就绪（如空读卡器），可以稍后重试。</summary>
-    NotReady,
+/// <summary>是 USB 存储设备，但尚未就绪（如空读卡器），可以稍后重试。</summary>
+internal sealed record UsbDriveNotReady;
 
-    /// <summary>已就绪，可读取容量与文件系统。</summary>
-    Ready,
-}
-
-internal readonly record struct UsbProbeResult(UsbProbeState State, UsbDriveInfo? Drive)
-{
-    public static UsbProbeResult NotPresent => new(UsbProbeState.NotPresent, null);
-
-    public static UsbProbeResult NotUsb => new(UsbProbeState.NotUsb, null);
-
-    public static UsbProbeResult NotReady => new(UsbProbeState.NotReady, null);
-
-    public static UsbProbeResult Ready(UsbDriveInfo drive) => new(UsbProbeState.Ready, drive);
-}
+/// <summary>
+/// 单个盘符的探测结果：要么是已就绪的 U 盘，要么是三种需要区别对待的未就绪原因。
+/// 用联合类型表示，避免「状态为已就绪但驱动信息为空」这类非法组合。
+/// </summary>
+internal union UsbProbeResult(UsbDriveInfo, UsbDriveAbsent, UsbDriveNotUsb, UsbDriveNotReady);
 
 /// <summary>
 /// U 盘识别与信息快照。
@@ -61,21 +50,22 @@ internal static class UsbDriveProbe
                 .FirstOrDefault(d => char.ToUpperInvariant(d.Name[0]) == upper);
 
             if (drive is null)
-                return UsbProbeResult.NotPresent;
+                return new UsbDriveAbsent();
 
             if (!IsUsbStorage(drive))
-                return UsbProbeResult.NotUsb;
+                return new UsbDriveNotUsb();
 
             // TryCreate 已处理 IsReady/TotalSize 检查与读取异常
             var snapshot = TryCreate(drive);
-            return snapshot is null
-                ? UsbProbeResult.NotReady
-                : UsbProbeResult.Ready(snapshot);
+            if (snapshot is null)
+                return new UsbDriveNotReady();
+
+            return snapshot;
         }
         catch (Exception)
         {
             // 枚举驱动器或判断总线类型期间被拔出会抛异常，按"未就绪"重试即可
-            return UsbProbeResult.NotReady;
+            return new UsbDriveNotReady();
         }
     }
 
@@ -93,6 +83,38 @@ internal static class UsbDriveProbe
         catch (Exception ex)
         {
             Log.Warn($"枚举驱动器失败：{ex.Message}");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// 刷新已知 U 盘的卷信息（卷标/文件系统/容量）：只枚举一次驱动器，
+    /// 且不再查询总线类型——调用方给出的盘符本身已经确认是 U 盘。
+    /// 已拔出的盘不会出现在结果里。会阻塞，调用方应放在后台线程。
+    /// </summary>
+    public static UsbDriveInfo[] RefreshSnapshots(IReadOnlyCollection<char> letters)
+    {
+        if (letters.Count == 0)
+            return [];
+
+        try
+        {
+            var result = new List<UsbDriveInfo>(letters.Count);
+
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (!letters.Contains(char.ToUpperInvariant(drive.Name[0])))
+                    continue;
+
+                if (TryCreate(drive) is { } snapshot)
+                    result.Add(snapshot);
+            }
+
+            return [.. result];
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"刷新卷信息失败：{ex.Message}");
             return [];
         }
     }

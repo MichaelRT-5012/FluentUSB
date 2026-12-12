@@ -1,13 +1,14 @@
 using System;
 using System.Threading.Tasks;
 using Avalonia;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentUSB.Models;
 
 namespace FluentUSB.ViewModels;
 
 /// <summary>单个 U 盘的展示模型，供插入弹窗与主窗口列表共用。</summary>
-public partial class UsbDriveViewModel : ViewModelBase
+public partial class UsbDriveViewModel : ObservableObject
 {
     public UsbDriveViewModel(UsbDriveInfo drive) => Drive = drive;
 

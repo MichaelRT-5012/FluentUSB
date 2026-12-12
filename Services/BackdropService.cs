@@ -224,14 +224,14 @@ internal static class BackdropService
         surface.Background = toast ? CreateToastBrush(effective) : CreateSurfaceBrush(effective);
     }
 
-    public static IBrush CreateSurfaceBrush(BackdropKind kind)
+    private static IBrush CreateSurfaceBrush(BackdropKind kind)
     {
         var opacity = kind == BackdropKind.Solid ? 1.0 : SettingsStore.Current.SurfaceOpacity;
         return new SolidColorBrush(SurfaceColor(), opacity);
     }
 
     /// <summary>悬浮窗卡片底色：卡片式始终半透明；整窗式纯色时完全不透明。</summary>
-    public static IBrush CreateToastBrush(BackdropKind kind)
+    private static IBrush CreateToastBrush(BackdropKind kind)
     {
         var settings = SettingsStore.Current;
         var opacity = settings.ToastStyle == ToastStyle.Window && kind == BackdropKind.Solid

@@ -95,8 +95,9 @@ public partial class SettingsViewModel : ObservableObject
                 ? "未知"
                 : $"构建于 {File.GetLastWriteTime(exe):yyyy-MM-dd HH:mm}";
         }
-        catch (IOException)
+        catch (Exception)
         {
+            // 读不到 exe 时间戳不影响设置页，只是显示"未知"
             BuildText = "未知";
         }
 
@@ -460,5 +461,5 @@ public partial class SettingsViewModel : ObservableObject
     }
 
     private void UpdateOpacityAvailability() =>
-        OpacityEnabled = SettingsStore.Current.Backdrop != BackdropKind.Solid;
+        OpacityEnabled = BackdropService.Capabilities.Resolve(SettingsStore.Current.Backdrop) != BackdropKind.Solid;
 }

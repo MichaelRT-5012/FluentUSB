@@ -49,6 +49,11 @@ public partial class App : Application
         BackdropService.EnsureSupportedSettings();
         ApplyTheme();
 
+        // 窗口全部隐藏（仅托盘常驻）时降低卷信息刷新频率，避免空闲时反复读盘
+        _mainViewModel.MetadataPollingGate = () =>
+            _mainWindow?.IsVisible == true
+            || _explorerWindows.Values.Any(window => window.IsVisible);
+
         RegisterExceptionHandlers();
 
         // 第二个实例只会发来一个信号，由本实例弹出「已在运行」的提示窗口
@@ -616,7 +621,13 @@ public partial class App : Application
         }
 
         var window = new FileExplorerWindow(drive);
-        window.Closed += (_, _) => _explorerWindows.Remove(drive.DriveLetter);
+        window.Closed += (_, _) =>
+        {
+            // 盘符可能在窗口关闭前被复用（弹出后重插并重新打开），只移除自己
+            if (_explorerWindows.TryGetValue(drive.DriveLetter, out var current)
+                && ReferenceEquals(current, window))
+                _explorerWindows.Remove(drive.DriveLetter);
+        };
         _explorerWindows[drive.DriveLetter] = window;
 
         window.Show();

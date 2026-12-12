@@ -13,7 +13,7 @@ namespace FluentUSB.ViewModels;
 /// <summary>
 /// 主窗口视图模型：展示当前已连接的 U 盘，并随插拔事件实时更新。
 /// </summary>
-public partial class MainWindowViewModel : ViewModelBase
+public partial class MainWindowViewModel : ObservableObject
 {
     public string AppName => "FluentUSB";
 
@@ -31,11 +31,31 @@ public partial class MainWindowViewModel : ViewModelBase
     // 已连接期间低频刷新卷信息（格式化/改名不会产生插拔事件）
     private readonly DispatcherTimer _metadataTimer;
     private bool _isRefreshing;
+    private int _idleRefreshTicks;
+
+    // 空闲（所有窗口都隐藏）时每 5 个周期刷新一次，即 15 秒，减少托盘常驻时的磁盘访问
+    private const int IdleRefreshDivisor = 5;
 
     public MainWindowViewModel()
     {
         _metadataTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        _metadataTimer.Tick += (_, _) => _ = RefreshKnownDriveInfoAsync();
+        _metadataTimer.Tick += (_, _) => OnMetadataTick();
+    }
+
+    /// <summary>
+    /// 当前是否有窗口在展示 U 盘信息（由 App 提供）。
+    /// 托盘常驻、窗口全部关闭时降低刷新频率；为 null 时视为始终需要刷新。
+    /// </summary>
+    public Func<bool>? MetadataPollingGate { get; set; }
+
+    private void OnMetadataTick()
+    {
+        var windowVisible = MetadataPollingGate?.Invoke() ?? true;
+        if (!windowVisible && ++_idleRefreshTicks < IdleRefreshDivisor)
+            return;
+
+        _idleRefreshTicks = 0;
+        _ = RefreshKnownDriveInfoAsync();
     }
 
     /// <summary>有 U 盘时显示列表，否则显示空状态。</summary>
@@ -125,11 +145,7 @@ public partial class MainWindowViewModel : ViewModelBase
         _isRefreshing = true;
         try
         {
-            var drives = await Task.Run(() => letters
-                .Select(UsbDriveProbe.Probe)
-                .Select(result => result.Drive)
-                .OfType<UsbDriveInfo>()
-                .ToArray());
+            var drives = await Task.Run(() => UsbDriveProbe.RefreshSnapshots(letters));
 
             Dispatcher.UIThread.Post(() => ApplyDriveSnapshots(drives));
         }

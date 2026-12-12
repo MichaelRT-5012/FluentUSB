@@ -39,6 +39,7 @@ public static class ComboPopupMotion
         EnabledProperty.Changed.AddClassHandler<ComboBox>(HandleEnabledChanged);
     }
 
+    // XAML 通过附加属性语法设置；Avalonia 的 XAML 编译器要求这两个访问器存在，不能删
     public static void SetEnabled(ComboBox combo, bool value) => combo.SetValue(EnabledProperty, value);
 
     public static bool GetEnabled(ComboBox combo) => combo.GetValue(EnabledProperty);

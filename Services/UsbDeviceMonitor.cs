@@ -249,18 +249,23 @@ public sealed class UsbDeviceMonitor : IDisposable
                 var result = await Task.Run(() => UsbDriveProbe.Probe(letter), token);
                 token.ThrowIfCancellationRequested();
 
-                switch (result.State)
+                switch (result)
                 {
-                    case UsbProbeState.NotUsb:
+                    case UsbDriveNotUsb:
                         return;
 
-                    case UsbProbeState.Ready when result.Drive is { } drive:
+                    case UsbDriveInfo drive:
                         if (_activeDrives.Add(letter))
                         {
                             Log.Info($"U 盘已插入 {drive.DriveLetter} {drive.DisplayName}（{drive.SizeSummary}）");
                             DriveArrived?.Invoke(drive);
                         }
                         return;
+
+                    // 盘符还没出现或尚未挂载完成，继续等待
+                    case UsbDriveAbsent:
+                    case UsbDriveNotReady:
+                        break;
                 }
 
                 await Task.Delay(ProbeInterval, token);

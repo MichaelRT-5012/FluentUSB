@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -23,7 +24,9 @@ public partial class UsbToastWindow : Window, IAppearanceHost
     private readonly DispatcherTimer _countdownTimer;
     private readonly TimeSpan _duration;
     private readonly bool _preview;
+    private readonly Stopwatch _clock = new();
     private TimeSpan _remaining;
+    private TimeSpan _lastTick;
     private bool _paused;
     private bool _dismissed;
 
@@ -48,8 +51,8 @@ public partial class UsbToastWindow : Window, IAppearanceHost
         var settings = SettingsStore.Current;
         _duration = TimeSpan.FromSeconds(settings.PopupDurationSeconds);
         _remaining = _duration;
-        // 约 60fps 刷新，倒计时条才不会看出台阶感
-        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        // 约 25fps 刷新倒计时条：看不出台阶感，又比每帧刷新少一半唤醒
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _countdownTimer.Tick += OnCountdownTick;
 
         Opened += OnWindowOpened;
@@ -134,6 +137,9 @@ public partial class UsbToastWindow : Window, IAppearanceHost
         PositionOnScreen();
         // 延后一帧再切换到 Show 状态，触发入场动画（淡入 + 上浮）
         Dispatcher.UIThread.Post(() => RootCard.Classes.Add("Show"), DispatcherPriority.Render);
+        // 用真实流逝时间计时，避免定时器抖动导致高负载下倒计时变慢
+        _clock.Restart();
+        _lastTick = TimeSpan.Zero;
         _countdownTimer.Start();
     }
 
@@ -187,9 +193,13 @@ public partial class UsbToastWindow : Window, IAppearanceHost
 
     private void OnCountdownTick(object? sender, EventArgs e)
     {
+        var now = _clock.Elapsed;
+        var elapsed = now - _lastTick;
+        _lastTick = now;
+
         if (_paused) return;
 
-        _remaining -= _countdownTimer.Interval;
+        _remaining -= elapsed;
         Countdown.Value = Math.Max(0, _remaining.TotalMilliseconds / _duration.TotalMilliseconds * 100);
 
         if (_remaining <= TimeSpan.Zero)
