@@ -1,6 +1,6 @@
 # FluentUSB
 
-一款常驻桌面的 U 盘辅助工具（Avalonia MVVM，.NET 10）。
+一款常驻桌面的 U 盘辅助工具（Avalonia MVVM，.NET 11）。
 
 -提示：此项目完全由氛围编程构建，如您对这类项目有固有的排斥，请移步其它项目，谢谢
 
@@ -16,7 +16,7 @@
 
 - [Avalonia UI](https://avaloniaui.net/) 12 + Fluent 主题
 - MVVM：CommunityToolkit.Mvvm
-- .NET 10
+- .NET 11
 
 ## 目录结构
 

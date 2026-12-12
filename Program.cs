@@ -51,18 +51,22 @@ sealed class Program
             if (!int.TryParse(args[i + 1], out var pid))
                 return;
 
-            try
-            {
-                using var previous = Process.GetProcessById(pid);
-                previous.WaitForExit(TimeSpan.FromSeconds(10));
-            }
-            catch (ArgumentException)
+            if (!Process.TryGetProcessById(pid, out var previous))
             {
                 // 旧实例已经退出，直接继续启动
+                return;
             }
-            catch (Exception ex)
+
+            using (previous)
             {
-                Log.Warn($"等待旧实例退出失败：{ex.Message}");
+                try
+                {
+                    previous.WaitForExit(TimeSpan.FromSeconds(10));
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"等待旧实例退出失败：{ex.Message}");
+                }
             }
 
             return;

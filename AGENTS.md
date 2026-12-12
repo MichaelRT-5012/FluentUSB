@@ -24,8 +24,8 @@ FluentUSB 是一个**常驻托盘的 U 盘助手**，只做 Windows 桌面端，
 
 | 项 | 值 |
 |---|---|
-| 运行时 | .NET 10（`net10.0`），仅 Windows（`SupportedOSPlatform("windows")`） |
-| UI | Avalonia 12.0.3 + 内置 FluentTheme（**未使用 FluentAvalonia**） |
+| 运行时 | .NET 11（`net11.0`），仅 Windows（`SupportedOSPlatform("windows")`） |
+| UI | Avalonia 12.2.1 + 内置 FluentTheme（**未使用 FluentAvalonia**） |
 | MVVM | CommunityToolkit.Mvvm 8.4.1 |
 | 字体 | 内置 HarmonyOS Sans SC（Regular / Medium，约 15.7 MB） |
 | 设置文件 | `%AppData%\FluentUSB\settings.json` |
@@ -164,11 +164,11 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 dotnet build "d:\FluentUSB\FluentUSB.csproj" -c Debug
 
 # 运行
-& "d:\FluentUSB\bin\Debug\net10.0\FluentUSB.exe" --settings
-& "d:\FluentUSB\bin\Debug\net10.0\FluentUSB.exe" --show
+& "d:\FluentUSB\bin\Debug\net11.0\FluentUSB.exe" --settings
+& "d:\FluentUSB\bin\Debug\net11.0\FluentUSB.exe" --show
 
 # 重复启动测试：已有实例会弹出「已在运行」窗口（命名管道通知）
-& "d:\FluentUSB\bin\Debug\net10.0\FluentUSB.exe"
+& "d:\FluentUSB\bin\Debug\net11.0\FluentUSB.exe"
 
 # 结束测试实例（避免锁定 bin / 单实例互斥）
 Stop-Process -Name FluentUSB -Force
@@ -177,3 +177,4 @@ Stop-Process -Name FluentUSB -Force
 - 日志：`%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log`
 - 设置：`%AppData%\FluentUSB\settings.json`
 - 真实设备验证：插入/拔出 U 盘观察弹窗、主窗口列表、托盘菜单。
+- SDK 版本：根目录 `global.json` 锁定 .NET 11（`rollForward: latestFeature`），CI 的 `setup-dotnet` 也用 `11.0.x`；升级 SDK 大版本时需同步这三处。
