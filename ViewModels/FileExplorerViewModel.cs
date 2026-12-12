@@ -684,6 +684,21 @@ public partial class FileExplorerViewModel : ObservableObject
             return false;
         }
 
+        // 目标不存在或不可写（U 盘写保护、只读属性、权限不足）时提前拦截，
+        // 避免开始后再逐个失败，用户却只看到进度条消失。
+        if (!Directory.Exists(targetDirectory))
+        {
+            UserMessage?.Invoke("目标文件夹不存在，可能已被移动或删除。");
+            return false;
+        }
+
+        if (!IsDirectoryWritable(targetDirectory, out var writeError))
+        {
+            Log.Error($"目标位置不可写：{targetDirectory}（{writeError}）");
+            UserMessage?.Invoke($"无法写入目标位置：{writeError}");
+            return false;
+        }
+
         _operationCts = new CancellationTokenSource();
         _operationGate = new ManualResetEventSlim(true);
         var token = _operationCts.Token;
@@ -707,9 +722,11 @@ public partial class FileExplorerViewModel : ObservableObject
                     : string.Empty;
         });
 
+        (int Succeeded, int Failed) result = default;
+
         try
         {
-            var result = await Task.Run(() => ExecutePaste(plans, targetDirectory, isCut, progress, token), token);
+            result = await Task.Run(() => ExecutePaste(plans, targetDirectory, isCut, progress, token), token);
             Log.Info($"{(isCut ? "移动" : "复制")}完成：成功 {result.Succeeded} 项，失败 {result.Failed} 项 → {targetDirectory}");
         }
         catch (OperationCanceledException)
@@ -719,6 +736,7 @@ public partial class FileExplorerViewModel : ObservableObject
         catch (Exception ex)
         {
             Log.Error("文件传输失败", ex);
+            UserMessage?.Invoke("文件操作未能完成，请稍后重试；详细信息已写入日志。");
         }
         finally
         {
@@ -738,7 +756,55 @@ public partial class FileExplorerViewModel : ObservableObject
         }
 
         await LoadDirectoryAsync(FileListChangeKind.Navigation);
+
+        // 逐个条目失败不再静默：结束后统一告知，避免用户以为全部成功
+        if (!cancelled && result.Failed > 0)
+        {
+            var verb = isCut ? "移动" : "复制";
+            UserMessage?.Invoke(result.Succeeded == 0
+                ? $"有 {result.Failed} 个项目未能{verb}，可能是权限不足、来源被占用或目标不可写。"
+                : $"已{verb} {result.Succeeded} 项，另有 {result.Failed} 项未能完成。");
+        }
+
         return !cancelled;
+    }
+
+    /// <summary>目标目录写入探测：U 盘写保护、只读属性或权限不足时提前拦截。</summary>
+    private static bool IsDirectoryWritable(string directory, out string reason)
+    {
+        var probe = Path.Combine(directory, $".fluentusb-write-test-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            using (File.Create(probe))
+            {
+            }
+
+            reason = string.Empty;
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            reason = "没有写入权限，或 U 盘处于写保护状态。";
+            return false;
+        }
+        catch (Exception ex)
+        {
+            reason = ex.Message;
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(probe))
+                    File.Delete(probe);
+            }
+            catch
+            {
+                // 探测文件删不掉时忽略，不影响主流程
+            }
+        }
     }
 
     /// <summary>
@@ -969,14 +1035,27 @@ public partial class FileExplorerViewModel : ObservableObject
             WaitIfPaused(token);
             var plan = plans[i];
 
-            if (plan.IsDirectory)
+            // 单个目录无法访问（权限、坏道）时只跳过统计，
+            // 真正复制时会按条目失败计数，不能让整批任务直接中断。
+            try
             {
-                CountDirectory(plan.Source, ref sizes[i], ref items[i], token);
+                if (plan.IsDirectory)
+                {
+                    CountDirectory(plan.Source, ref sizes[i], ref items[i], token);
+                }
+                else
+                {
+                    items[i] = 1;
+                    try { sizes[i] = new FileInfo(plan.Source).Length; } catch { sizes[i] = 0; }
+                }
             }
-            else
+            catch (OperationCanceledException)
             {
-                items[i] = 1;
-                try { sizes[i] = new FileInfo(plan.Source).Length; } catch { sizes[i] = 0; }
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"统计项目大小失败，将继续尝试：{plan.Source}", ex);
             }
 
             totalBytes += sizes[i];
