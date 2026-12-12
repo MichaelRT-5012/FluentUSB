@@ -2,8 +2,22 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace FluentUSB.Services;
+
+/// <summary>读取系统文件剪贴板的结果。</summary>
+internal enum ClipboardStatus
+{
+    /// <summary>读到了文件。</summary>
+    Ok,
+
+    /// <summary>剪贴板可以打开，但没有文件（例如复制的是文本）。</summary>
+    Empty,
+
+    /// <summary>剪贴板被其他程序占用，重试后仍打不开。</summary>
+    Busy,
+}
 
 /// <summary>
 /// 与 Windows 剪贴板互通的文件剪贴板（CF_HDROP）。
@@ -12,6 +26,10 @@ namespace FluentUSB.Services;
 /// </summary>
 internal static class FileClipboard
 {
+    // 剪贴板经常被输入法、Office、剪贴板管理器短暂占用：重试几次即可，无需让用户感知
+    private const int OpenRetryCount = 5;
+    private const int OpenRetryDelayMs = 25;
+
     private const uint CF_HDROP = 15;
     private const uint GMEM_MOVEABLE = 0x0002;
     private const uint GMEM_ZEROINIT = 0x0040;
@@ -69,7 +87,7 @@ internal static class FileClipboard
 
         try
         {
-            if (!OpenClipboard(IntPtr.Zero))
+            if (!TryOpenClipboard())
                 return false;
 
             try
@@ -95,15 +113,19 @@ internal static class FileClipboard
     }
 
     /// <summary>读取系统剪贴板中的文件路径；cut 表示来源标记为剪切。</summary>
-    public static List<string> GetFiles(out bool cut)
+    public static List<string> GetFiles(out bool cut, out ClipboardStatus status)
     {
         cut = false;
+        status = ClipboardStatus.Empty;
         var paths = new List<string>();
 
         try
         {
-            if (!OpenClipboard(IntPtr.Zero))
+            if (!TryOpenClipboard())
+            {
+                status = ClipboardStatus.Busy;
                 return paths;
+            }
 
             try
             {
@@ -124,6 +146,7 @@ internal static class FileClipboard
                 }
 
                 cut = ReadDropEffect();
+                status = paths.Count > 0 ? ClipboardStatus.Ok : ClipboardStatus.Empty;
             }
             finally
             {
@@ -132,7 +155,8 @@ internal static class FileClipboard
         }
         catch
         {
-            // 剪贴板被其他程序占用时静默忽略
+            // 读取过程中剪贴板被抢走：按"占用"处理，让调用方给出提示
+            status = ClipboardStatus.Busy;
         }
 
         return paths;
@@ -143,7 +167,7 @@ internal static class FileClipboard
     {
         try
         {
-            if (OpenClipboard(IntPtr.Zero))
+            if (TryOpenClipboard())
             {
                 EmptyClipboard();
                 CloseClipboard();
@@ -153,6 +177,20 @@ internal static class FileClipboard
         {
             // 忽略
         }
+    }
+
+    /// <summary>打开剪贴板；被占用时短暂重试，避免"粘贴没反应"。</summary>
+    private static bool TryOpenClipboard()
+    {
+        for (var attempt = 0; attempt < OpenRetryCount; attempt++)
+        {
+            if (OpenClipboard(IntPtr.Zero))
+                return true;
+
+            Thread.Sleep(OpenRetryDelayMs);
+        }
+
+        return false;
     }
 
     private static bool SetFileDrop(IReadOnlyList<string> paths)

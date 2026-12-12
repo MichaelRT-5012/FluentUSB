@@ -1,43 +1,30 @@
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentUSB.Models;
 
 namespace FluentUSB.ViewModels;
 
 /// <summary>
-/// 分组标题行：显示分组名与项目数，并持有该分组的文件行。
-/// 展开/收起只改变自身状态，由 XAML 的高度过渡完成动画，不需要重建整个列表。
+/// 分组标题行：显示分组名与项目数。展开后的文件行直接排在它后面，
+/// 与标题行共用同一个扁平列表，滚动时逐行虚拟化。
 /// </summary>
-public sealed partial class FileGroupRow : ObservableObject
+public sealed partial class FileGroupRow : FileListItem
 {
-    /// <summary>与文件行模板中的固定行高保持一致。</summary>
-    private const double RowHeight = 38;
-
-    public FileGroupRow(string key, string title)
+    public FileGroupRow(string key, string title, int count)
     {
         Key = key;
         Title = title;
+        Count = count;
     }
 
     public string Key { get; }
 
     public string Title { get; }
 
-    public ObservableCollection<FileEntry> Entries { get; } = [];
+    /// <summary>该分组的项目数（展开与否都显示同样的数量）。</summary>
+    public int Count { get; }
 
-    public string CountText => $"{Entries.Count} 项";
-
-    /// <summary>展开后内容区的目标高度（文件行数 × 行高）。</summary>
-    public double ExpandedHeight => IsExpanded ? Entries.Count * RowHeight : 0;
-
-    public double ContentOpacity => IsExpanded ? 1 : 0;
+    public string CountText => $"{Count} 项";
 
     [ObservableProperty]
     private bool _isExpanded = true;
-
-    partial void OnIsExpandedChanged(bool value)
-    {
-        OnPropertyChanged(nameof(ExpandedHeight));
-        OnPropertyChanged(nameof(ContentOpacity));
-    }
 }

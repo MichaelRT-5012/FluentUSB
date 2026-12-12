@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -72,6 +73,38 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private bool _dropAffordanceVisible;
     private bool _dropWindowRaised;
 
+    // 拖放悬停事件可能远高于屏幕刷新率，限制落点提示的更新频率
+    private readonly Stopwatch _dropAffordanceClock = Stopwatch.StartNew();
+    private TimeSpan _lastDropAffordanceUpdate;
+    private static readonly TimeSpan DropAffordanceInterval = TimeSpan.FromMilliseconds(16);
+
+    // 最近一次滚动位置：折叠/展开分组会整体换行，用它把视口放回原处
+    private Vector _lastScrollOffset;
+    private ScrollViewer? _listScrollViewer;
+
+    // 分组展开/收起：防止连点期间重复触发动效与重建
+    private bool _groupToggling;
+
+    // 虚拟化列表的行容器要到测量之后才存在，入场动效统一等一次布局完成再取行
+    private Action? _afterLayoutAction;
+    private bool _afterLayoutHooked;
+    private IDisposable? _afterLayoutFallback;
+
+    // 本次展开的条目：容器一生成就先隐藏，等布局后统一错峰落位（避免先闪一帧）
+    private HashSet<object>? _pendingReveal;
+
+    // 错峰淡入进行中的行：新动画开始前要把剩下的行补成可见，避免停在透明状态
+    private List<Control>? _revealingRows;
+    private int _revealedCount;
+
+    // 分组展开：新行从上方 14px 处淡入并落位，比整列表甩入更克制
+    private static readonly TransformOperations RowGroupRevealTransform =
+        TransformOperations.Parse("translateY(-14px)");
+
+    // ListBox 模板内部的滚动容器（虚拟化与滚动都由它负责），首次访问时缓存
+    private ScrollViewer? ListScrollViewer =>
+        _listScrollViewer ??= FileList.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+
     // 投放区展开后的高度（0 → 此值，把文件列表整体下推）
     private const double DropZoneExpandedHeight = 64;
 
@@ -142,12 +175,19 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         _viewModel.Rebuilt += OnListRebuilt;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.UserMessage += OnViewModelUserMessage;
 
         // 触屏长按需要看到被 ScrollViewer 处理掉的移动/抬起，因此在窗口隧道阶段跟踪
         AddHandler(PointerMovedEvent, OnHoldPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerReleasedEvent, OnHoldPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(PointerCaptureLostEvent, OnHoldPointerCaptureLost, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => CancelTouchGesture());
+        AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) =>
+        {
+            if (ListScrollViewer is { } scroll)
+                _lastScrollOffset = scroll.Offset;
+
+            CancelTouchGesture();
+        });
         Deactivated += (_, _) => CancelTouchGesture();
 
         // 拖入文件：走 Avalonia 的托管拖放通道。
@@ -196,6 +236,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             HideDropAffordance(immediate: true);
             _viewModel.Rebuilt -= OnListRebuilt;
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.UserMessage -= OnViewModelUserMessage;
             SortPopup.IsOpen = false;
             ViewPopup.IsOpen = false;
             RowMenuPopup.IsOpen = false;
@@ -516,6 +557,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
         }
 
+        // 高频 DragOver 下限制落点提示的更新频率；落点判定在 OnDrop 里会重新计算
+        var now = _dropAffordanceClock.Elapsed;
+        if (now - _lastDropAffordanceUpdate < DropAffordanceInterval)
+            return;
+
+        _lastDropAffordanceUpdate = now;
         UpdateDropAffordance(e.GetPosition(this),
             e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
@@ -1024,11 +1071,11 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         if (entry.IsDirectory)
         {
-            await NavigateAnimatedAsync(reverse: false, () => _viewModel.Open(entry));
+            await NavigateAnimatedAsync(reverse: false, () => _viewModel.OpenAsync(entry));
             return;
         }
 
-        _viewModel.Open(entry);
+        await _viewModel.OpenAsync(entry);
     }
 
     // 上一级 / 后退：方向与进入子文件夹相反
@@ -1037,7 +1084,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (!_viewModel.CanGoUp)
             return;
 
-        await NavigateAnimatedAsync(reverse: true, () => _viewModel.TryGoUp());
+        await NavigateAnimatedAsync(reverse: true, () => _viewModel.TryGoUpAsync());
     }
 
     private async void OnGoBackClick(object? sender, RoutedEventArgs e)
@@ -1045,14 +1092,14 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (!_viewModel.CanGoBack)
             return;
 
-        await NavigateAnimatedAsync(reverse: true, () => _viewModel.TryGoBack());
+        await NavigateAnimatedAsync(reverse: true, () => _viewModel.TryGoBackAsync());
     }
 
     /// <summary>
     /// 目录切换动画：当前文件快速甩出，约 40ms 后新内容以反向甩入。
     /// reverse 为 true 时方向相反（返回父级 / 后退）。
     /// </summary>
-    private async Task NavigateAnimatedAsync(bool reverse, Action navigate)
+    private async Task NavigateAnimatedAsync(bool reverse, Func<Task> navigate)
     {
         if (_isNavigating)
             return;
@@ -1072,7 +1119,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
             FileList.Opacity = 0;
             _suppressListAnimation = true;
-            navigate();
+            // 目录在后台读取，读完后再把列表整体换掉；期间界面照常响应
+            await navigate();
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -1087,9 +1135,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         }
     }
 
+    // 单次动效最多处理这么多行：大目录下逐行动画要创建大量过渡与定时器，收益却几乎为零
+    private const int MaxAnimatedRows = 160;
+
     private void StartRowsExit(IReadOnlyList<Control> rows, TransformOperations exitTransform)
     {
-        if (rows.Count == 0)
+        if (rows.Count == 0 || rows.Count > MaxAnimatedRows)
             return;
 
         const int staggerMs = 2;
@@ -1130,14 +1181,14 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         if (point.Properties.IsRightButtonPressed)
         {
-            _viewModel.ClearSelection();
+            _viewModel.ClearVisibleSelection();
             RowMenuPopup.IsOpen = true;
             e.Handled = true;
             return;
         }
 
         if (point.Properties.IsLeftButtonPressed)
-            _viewModel.ClearSelection();
+            _viewModel.ClearVisibleSelection();
     }
 
     // ---------- 键盘快捷键 ----------
@@ -1306,6 +1357,13 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     // ---------- 列表动画 ----------
 
+    // 剪贴板被占用这类提示用自动关闭的小窗，不打断后续操作
+    private void OnViewModelUserMessage(string message)
+    {
+        var window = new MessageWindow("提示", message, TimeSpan.FromSeconds(3.5));
+        window.Show(this);
+    }
+
     private void OnListRebuilt(FileListChangeKind kind)
     {
         // 列表重建后旧行已失效，取消尚未触发的长按/拖出
@@ -1314,6 +1372,39 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         // 初始加载不需要入场动画
         if (kind == FileListChangeKind.Initial)
             return;
+
+        // 折叠/展开分组：只换行，不重播整列表动画；展开时让新增行轻推淡入
+        if (kind == FileListChangeKind.GroupToggle)
+        {
+            var toggle = _viewModel.LastGroupToggle;
+
+            // 先在容器生成阶段就把要落位的行藏起来（见 OnRowDataContextChanged），
+            // 否则它们会先完整绘制一帧再开始动画，看起来就是「先闪一下」
+            _pendingReveal = toggle is { Expanding: true } expanding
+                ? CollectGroupMembers(expanding.Key)
+                : null;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ListScrollViewer is { } scroll)
+                    scroll.Offset = _lastScrollOffset;
+
+                if (toggle is { Expanding: true } expanding)
+                {
+                    // 等布局把新行实体化后再进场，否则取不到容器
+                    RunAfterNextLayout(() => AnimateGroupExpansion(expanding.Key));
+                }
+                else if (toggle is null
+                         && _viewModel.Items.OfType<FileGroupRow>().Any(group => group.IsExpanded))
+                {
+                    // 展开全部：没有具体分组可定位，用整列表的轻量错峰淡入
+                    PlayListAnimation();
+                }
+            }, DispatcherPriority.Background);
+            return;
+        }
+
+        _pendingReveal = null;
 
         // 文件夹切换自带甩入动画，跳过通用入场
         if (_suppressListAnimation)
@@ -1344,10 +1435,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private void PlayListAnimation() =>
         AnimateRows(GetListRows(), RowHiddenTransform, 180, 12);
 
+    // 只收集有限数量的行：大目录下逐行扫描整棵视觉树的开销远大于动效收益
     private List<Control> GetListRows() =>
         FileList.GetVisualDescendants()
             .OfType<Control>()
             .Where(IsAnimatedRow)
+            .Take(MaxAnimatedRows + 1)
             .ToList();
 
     /// <summary>让指定行走同一套淡入 + 位移动画，按行错峰。</summary>
@@ -1359,7 +1452,21 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             if (rows.Count == 0)
                 return;
 
+            // 行数过多时直接显示，不逐行动画：避免一次性创建成百上千个过渡与回调
+            if (rows.Count > MaxAnimatedRows)
+            {
+                foreach (var row in rows)
+                {
+                    row.Transitions = null;
+                    row.Opacity = 1;
+                    row.RenderTransform = RowShownTransform;
+                }
+
+                return;
+            }
+
             _rowTimer?.Stop();
+            FinishPendingReveal();
 
             foreach (var row in rows)
             {
@@ -1369,6 +1476,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             }
 
             var index = 0;
+            _revealingRows = [.. rows];
+            _revealedCount = 0;
+
             var timer = new DispatcherTimer(DispatcherPriority.Send)
             {
                 Interval = TimeSpan.FromMilliseconds(staggerMs),
@@ -1379,10 +1489,13 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
                 if (index >= rows.Count)
                 {
                     timer.Stop();
+                    _revealingRows = null;
+                    _revealedCount = 0;
                     return;
                 }
 
                 var row = rows[index++];
+                _revealedCount = index;
                 row.Transitions = CreateRowTransitions(durationMs, easing);
                 row.Opacity = 1;
                 row.RenderTransform = RowShownTransform;
@@ -1394,12 +1507,59 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         catch
         {
             // 动画失败时直接显示，不影响功能
+            _revealingRows = null;
+            _revealedCount = 0;
             foreach (var row in rows)
             {
                 row.Opacity = 1;
                 row.RenderTransform = RowShownTransform;
             }
         }
+    }
+
+    /// <summary>
+    /// 新动画开始前，把上一次还没轮到显示的行直接显示出来，
+    /// 否则共享的错峰定时器被停掉后，那些行会一直停在透明状态。
+    /// </summary>
+    private void FinishPendingReveal()
+    {
+        var rows = _revealingRows;
+        _revealingRows = null;
+
+        if (rows is null)
+            return;
+
+        for (var i = _revealedCount; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            row.Transitions = null;
+            row.Opacity = 1;
+            row.RenderTransform = RowShownTransform;
+        }
+
+        _revealedCount = 0;
+    }
+
+    // 虚拟化列表可能复用容器：清掉上一次动画留下的透明度/位移，避免新行一出现就不可见或偏移
+    private void OnRowDataContextChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Control control)
+            return;
+
+        control.Transitions = null;
+
+        // 本次展开新增的行：容器一生成就保持隐藏，等布局完成后再错峰落位
+        if (_pendingReveal is { } pending
+            && control.DataContext is { } data
+            && pending.Contains(data))
+        {
+            control.Opacity = 0;
+            control.RenderTransform = RowGroupRevealTransform;
+            return;
+        }
+
+        control.Opacity = 1;
+        control.RenderTransform = RowShownTransform;
     }
 
     private static bool IsAnimatedRow(Control control) =>
@@ -1426,15 +1586,167 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         };
     }
 
-    // ---------- 分组开合 ----------
-
-    private void OnGroupHeaderClick(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// 等下一次布局完成后再执行。虚拟化列表的行容器是测量阶段才创建的，
+    /// 立刻取行会得到空集合（表现为「没有动画」），所以统一等一次布局。
+    /// </summary>
+    private void RunAfterNextLayout(Action action)
     {
-        if (sender is not Button { DataContext: FileGroupRow row })
+        _afterLayoutAction = action;
+
+        // 布局迟迟不来时兜底执行，避免行停在隐藏状态
+        _afterLayoutFallback?.Dispose();
+        _afterLayoutFallback = DispatcherTimer.RunOnce(RunAfterLayoutAction,
+            TimeSpan.FromMilliseconds(250));
+
+        if (_afterLayoutHooked)
             return;
 
-        // 只切换该分组状态；内容区的高度/透明度过渡负责动画，不重建列表
-        _viewModel.ToggleGroup(row.Key);
+        _afterLayoutHooked = true;
+        FileList.LayoutUpdated += OnFileListLayoutUpdated;
+        FileList.InvalidateMeasure();
+    }
+
+    private void OnFileListLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (_afterLayoutHooked)
+        {
+            _afterLayoutHooked = false;
+            FileList.LayoutUpdated -= OnFileListLayoutUpdated;
+        }
+
+        RunAfterLayoutAction();
+    }
+
+    private void RunAfterLayoutAction()
+    {
+        _afterLayoutFallback?.Dispose();
+        _afterLayoutFallback = null;
+
+        var action = _afterLayoutAction;
+        _afterLayoutAction = null;
+
+        action?.Invoke();
+    }
+
+    // 分组展开：只让该组当前实体化的行错峰淡入，其余行保持不动
+    private void AnimateGroupExpansion(string key)
+    {
+        var rows = GetGroupHitRows(key);
+
+        // 标记只用一轮：之后再滚出来的行按常规复位为可见
+        _pendingReveal = null;
+
+        if (rows.Count == 0)
+            return;
+
+        // 大分组自动压缩错峰间隔，整段入场稳定在半秒左右，不会越拖越久
+        var stagger = Math.Clamp(600 / rows.Count, 6, 20);
+        AnimateRows(rows, RowGroupRevealTransform, 220, stagger);
+    }
+
+    /// <summary>取某个分组的全部条目（不含标题行），按列表顺序，数量封顶。</summary>
+    private HashSet<object> CollectGroupMembers(string key)
+    {
+        var members = new HashSet<object>();
+        var collecting = false;
+
+        foreach (var item in _viewModel.Items)
+        {
+            if (item is FileGroupRow group)
+            {
+                collecting = group.Key == key;
+                continue;
+            }
+
+            if (!collecting)
+                continue;
+
+            if (members.Count >= MaxAnimatedRows)
+                break;
+
+            members.Add(item);
+        }
+
+        return members;
+    }
+
+    /// <summary>
+    /// 取某个分组当前已实体化的行。虚拟化下只有可视区域内的行存在，
+    /// 正好也是需要做动效的那部分；按纵向位置排序以得到由上到下的错峰。
+    /// </summary>
+    private List<Control> GetGroupHitRows(string key)
+    {
+        var members = CollectGroupMembers(key);
+        if (members.Count == 0)
+            return [];
+
+        return FileList.GetVisualDescendants()
+            .OfType<Control>()
+            .Where(IsAnimatedRow)
+            .Where(control => control.DataContext is { } data && members.Contains(data))
+            .OrderBy(control => control.TranslatePoint(default, FileList)?.Y ?? 0)
+            .ToList();
+    }
+
+    // 分组收起：先让该组可见行向上收拢淡出，再重建列表
+    private async void OnGroupHeaderClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: FileGroupRow row } || _groupToggling)
+            return;
+
+        _groupToggling = true;
+
+        try
+        {
+            if (row.IsExpanded)
+            {
+                // 箭头立即转向，行随后再淡出，点击反馈不延迟
+                row.IsExpanded = false;
+
+                var rows = GetGroupHitRows(row.Key);
+                if (rows.Count > 0)
+                {
+                    AnimateRowsOut(rows);
+                    await Task.Delay(165);
+                }
+            }
+            else
+            {
+                // 展开也先转箭头，行等重建实体化后再错峰落位
+                row.IsExpanded = true;
+            }
+
+            _viewModel.ToggleGroup(row.Key);
+        }
+        finally
+        {
+            _groupToggling = false;
+        }
+    }
+
+    // 收起动效：逐行加速上移并淡出（与展开的落位方向对应）
+    private void AnimateRowsOut(IReadOnlyList<Control> rows)
+    {
+        try
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                var delay = Math.Min(i, 8) * 8;
+
+                DispatcherTimer.RunOnce(() =>
+                {
+                    row.Transitions = CreateRowTransitions(150, new CubicEaseIn());
+                    row.Opacity = 0;
+                    row.RenderTransform = RowGroupRevealTransform;
+                }, TimeSpan.FromMilliseconds(delay));
+            }
+        }
+        catch
+        {
+            // 动画失败时直接进入重建，不影响功能
+        }
     }
 
     // ---------- 表头列宽拖拽 ----------

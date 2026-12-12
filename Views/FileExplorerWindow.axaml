@@ -276,17 +276,6 @@
             </Setter>
         </Style>
 
-        <!-- 分组内容区：展开/收起时高度与透明度平滑过渡 -->
-        <Style Selector="Border.GroupContent">
-            <Setter Property="ClipToBounds" Value="True"/>
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Height" Duration="00:00:00.22" Easing="CubicEaseOut"/>
-                    <DoubleTransition Property="Opacity" Duration="00:00:00.16"/>
-                </Transitions>
-            </Setter>
-        </Style>
-
         <!-- 窗口内的确认 / 输入浮层 -->
         <Style Selector="Border.DialogCard">
             <Setter Property="Background" Value="{DynamicResource MenuCardBackgroundBrush}"/>
@@ -407,6 +396,7 @@
         <!-- 文件 / 文件夹行 -->
         <DataTemplate DataType="models:FileEntry" x:DataType="models:FileEntry">
             <Border Classes="FileRow" Classes.selected="{Binding IsSelected}"
+                    DataContextChanged="OnRowDataContextChanged"
                     PointerPressed="OnRowPressed"
                     PointerMoved="OnRowPointerMoved"
                     PointerReleased="OnRowPointerReleased"
@@ -443,29 +433,44 @@
             </Border>
         </DataTemplate>
 
-        <!-- 分组：标题行 + 可折叠内容区（高度过渡完成展开/收起） -->
+        <!-- 分组标题行：展开的行紧跟其后放进同一个列表，随滚动逐行虚拟化 -->
         <DataTemplate DataType="vm:FileGroupRow" x:DataType="vm:FileGroupRow">
-            <StackPanel>
-                <Button Classes="GroupHeader" Click="OnGroupHeaderClick"
-                        ToolTip.Tip="折叠或展开此分组">
-                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,0">
-                        <TextBlock Text="&#xE70D;" Classes="GroupChevron"
-                                   Classes.collapsed="{Binding !IsExpanded}"/>
-                        <TextBlock Grid.Column="1" Text="{Binding Title}"
-                                   Margin="10,0,8,0" FontSize="13" FontWeight="SemiBold"
-                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Grid.Column="2" Text="{Binding CountText}"
-                                   FontSize="12" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    </Grid>
-                </Button>
-                <Border Classes="GroupContent"
-                        Height="{Binding ExpandedHeight}" Opacity="{Binding ContentOpacity}">
-                    <ItemsControl ItemsSource="{Binding Entries}"/>
-                </Border>
-            </StackPanel>
+            <Button Classes="GroupHeader" Click="OnGroupHeaderClick"
+                    DataContextChanged="OnRowDataContextChanged"
+                    ToolTip.Tip="折叠或展开此分组">
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,0">
+                    <TextBlock Text="&#xE70D;" Classes="GroupChevron"
+                               Classes.collapsed="{Binding !IsExpanded}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Title}"
+                               Margin="10,0,8,0" FontSize="13" FontWeight="SemiBold"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Text="{Binding CountText}"
+                               FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                </Grid>
+            </Button>
         </DataTemplate>
     </Window.DataTemplates>
+
+    <Window.Resources>
+        <!-- 虚拟化列表的行容器：只负责承载内容，不带选中/悬停底板，行内的样式仍由模板自己画 -->
+        <ControlTheme x:Key="FileRowContainerTheme" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <ContentPresenter Name="PART_ContentPresenter"
+                                      HorizontalContentAlignment="Stretch"
+                                      VerticalContentAlignment="Stretch"
+                                      Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                </ControlTemplate>
+            </Setter>
+        </ControlTheme>
+    </Window.Resources>
 
     <Border x:Name="Surface" Background="Transparent"
             DragDrop.AllowDrop="True">
@@ -992,11 +997,14 @@
 
             <!-- 文件列表 / 空状态 -->
             <Grid Grid.Row="5" Margin="16,6,16,12" PointerPressed="OnListBackgroundPressed">
-                <ScrollViewer IsVisible="{Binding HasItems}"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl x:Name="FileList" ItemsSource="{Binding Items}"/>
-                </ScrollViewer>
+                <!-- 虚拟化列表：只创建可视区域内的行，几千个文件的目录也不会一次性生成全部容器 -->
+                <ListBox x:Name="FileList" ItemsSource="{Binding Items}"
+                         IsVisible="{Binding HasItems}"
+                         Background="Transparent" BorderThickness="0" Padding="0"
+                         SelectionMode="Single" Focusable="False" IsTabStop="False"
+                         ItemContainerTheme="{StaticResource FileRowContainerTheme}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
 
                 <StackPanel IsVisible="{Binding !HasItems}" Spacing="8"
                             HorizontalAlignment="Center" VerticalAlignment="Center">

@@ -33,13 +33,16 @@ public enum FileListChangeKind
     SortColumn,
     SortDirection,
     Grouping,
+
+    /// <summary>折叠/展开某个分组（或全部）：只调整行，不重播整列表动画。</summary>
+    GroupToggle,
 }
 
 /// <summary>
 /// 内建文件浏览器：读取真实 U 盘目录，支持排序、分组、导航与常用文件操作。
 /// 示例盘（DEMO:）使用内置数据，只读，不执行真实文件操作。
 /// </summary>
-public partial class FileExplorerViewModel : ViewModelBase
+public partial class FileExplorerViewModel : ObservableObject
 {
     // 固定分组顺序，避免"今天/昨天"等分组的显示顺序随排序方向乱跳
     private static readonly string[] DateGroupOrder = ["今天", "昨天", "本周", "本月", "今年", "更早"];
@@ -76,11 +79,15 @@ public partial class FileExplorerViewModel : ViewModelBase
         _currentPath = drive.RootPath;
         _entryComparer = Comparer<FileEntry>.Create(CompareEntries);
 
-        LoadDirectory(FileListChangeKind.Initial);
+        // 首次加载放后台：打开窗口时先显示框架，目录读完再填充列表
+        _ = LoadDirectoryAsync(FileListChangeKind.Initial);
     }
 
     /// <summary>列表重建完成，参数说明本次重建的原因。</summary>
     public event Action<FileListChangeKind>? Rebuilt;
+
+    /// <summary>需要明确告知用户的轻量提示（例如剪贴板被占用），由窗口负责展示。</summary>
+    public event Action<string>? UserMessage;
 
     public UsbDriveInfo Drive { get; private set; }
 
@@ -118,10 +125,12 @@ public partial class FileExplorerViewModel : ViewModelBase
         if (!rootChanged)
             return;
 
+        // 格式化后旧路径已失效：清掉跨目录勾选，避免「取消」按钮一直亮着却没有可见勾选项
+        _selectedPaths.Clear();
         _backHistory.Clear();
         _collapsedGroups.Clear();
         _currentPath = drive.RootPath;
-        LoadDirectory(FileListChangeKind.Navigation);
+        _ = LoadDirectoryAsync(FileListChangeKind.Navigation);
         RaiseNavigationStates();
     }
 
@@ -133,7 +142,7 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     public string EmptyHint => _loadFailed ? "无法访问此文件夹" : "此文件夹为空";
 
-    public bool HasItems => _entries.Count > 0;
+    public bool HasItems => _isLoading || _entries.Count > 0;
 
     public string ItemCountText => $"{_entries.Count} 个项目";
 
@@ -144,8 +153,9 @@ public partial class FileExplorerViewModel : ViewModelBase
     /// <summary>示例盘不执行真实文件操作。</summary>
     private bool IsRealDrive => !Drive.IsDemo;
 
-    /// <summary>列表实际渲染的行：文件行或分组标题行。</summary>
-    public ObservableCollection<object> Items { get; } = [];
+    /// <summary>列表实际渲染的行：文件行或分组标题行。整体替换以只触发一次集合变更。</summary>
+    [ObservableProperty]
+    private ObservableCollection<FileListItem> _items = [];
 
     [ObservableProperty]
     private FileSortColumn _sortColumn = FileSortColumn.Name;
@@ -255,48 +265,42 @@ public partial class FileExplorerViewModel : ViewModelBase
     // ---------- 导航 ----------
 
     [RelayCommand]
-    private void GoBack()
-    {
-        TryGoBack();
-    }
+    private Task GoBack() => TryGoBackAsync();
 
     /// <summary>返回上一级目录；供窗口先播放退场动画再执行。</summary>
-    public bool TryGoBack()
+    public async Task<bool> TryGoBackAsync()
     {
         if (_backHistory.Count == 0)
             return false;
 
         var target = _backHistory.Pop();
-        NavigateTo(target, pushHistory: false);
+        await NavigateToAsync(target, pushHistory: false);
         return true;
     }
 
     [RelayCommand]
-    private void GoUp()
-    {
-        TryGoUp();
-    }
+    private Task GoUp() => TryGoUpAsync();
 
     /// <summary>进入父文件夹；没有父目录时返回 false。</summary>
-    public bool TryGoUp()
+    public async Task<bool> TryGoUpAsync()
     {
         var parent = ParentPathOf(_currentPath);
         if (parent is null)
             return false;
 
-        NavigateTo(parent, pushHistory: true);
+        await NavigateToAsync(parent, pushHistory: true);
         return true;
     }
 
     [RelayCommand]
-    private void Refresh() => LoadDirectory(FileListChangeKind.Navigation);
+    private Task Refresh() => LoadDirectoryAsync(FileListChangeKind.Navigation);
 
     /// <summary>双击：文件夹进入下一级，文件交给系统默认程序打开。</summary>
-    public void Open(FileEntry entry)
+    public async Task OpenAsync(FileEntry entry)
     {
         if (entry.IsDirectory)
         {
-            NavigateTo(entry.Path, pushHistory: true);
+            await NavigateToAsync(entry.Path, pushHistory: true);
             return;
         }
 
@@ -316,7 +320,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         }
     }
 
-    private void NavigateTo(string path, bool pushHistory)
+    private async Task NavigateToAsync(string path, bool pushHistory)
     {
         if (string.Equals(path, _currentPath, StringComparison.OrdinalIgnoreCase))
             return;
@@ -326,7 +330,7 @@ public partial class FileExplorerViewModel : ViewModelBase
 
         _currentPath = path;
         _collapsedGroups.Clear();
-        LoadDirectory(FileListChangeKind.Navigation);
+        await LoadDirectoryAsync(FileListChangeKind.Navigation);
         RaiseNavigationStates();
     }
 
@@ -356,32 +360,58 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     partial void OnShowHiddenFilesChanged(bool value) =>
         // 重新读取当前目录，保留当前排序与分组设置
-        LoadDirectory(FileListChangeKind.Navigation);
+        _ = LoadDirectoryAsync(FileListChangeKind.Navigation);
 
     /// <summary>「查看」菜单：切换是否显示隐藏文件。</summary>
     [RelayCommand]
     private void ToggleShowHidden() => ShowHiddenFiles = !ShowHiddenFiles;
 
-    private void LoadDirectory(FileListChangeKind kind)
+    private int _loadVersion;
+    private bool _isLoading;
+
+    /// <summary>
+    /// 读取目录并重建列表。枚举目录放到后台线程，避免几千个文件的目录卡住 UI；
+    /// 读取期间若又发起新的加载，旧结果直接丢弃。
+    /// </summary>
+    private async Task LoadDirectoryAsync(FileListChangeKind kind)
     {
         // 先把当前目录的勾选状态并入跨目录集合，重建后再按路径恢复
         SyncSelectionFromCurrentEntries();
 
-        _loadFailed = false;
+        // 首次进入目录时先不显示"此文件夹为空"，等后台读完再判断
+        if (_entries.Count == 0 && !_isLoading)
+        {
+            _isLoading = true;
+            OnPropertyChanged(nameof(HasItems));
+        }
+
+        var version = ++_loadVersion;
+        var path = _currentPath;
+        var showHidden = ShowHiddenFiles;
+
+        List<FileEntry> entries;
+        var failed = false;
 
         try
         {
-            _entries = Drive.IsDemo
-                ? [.. DemoDriveCatalog.CreateEntries(_currentPath)]
-                : ReadRealDirectory(_currentPath);
+            entries = Drive.IsDemo
+                ? [.. DemoDriveCatalog.CreateEntries(path)]
+                : await Task.Run(() => ReadRealDirectory(path, showHidden));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _entries = [];
-            _loadFailed = true;
-            Log.Error($"读取目录失败：{_currentPath}", ex);
+            entries = [];
+            failed = true;
+            Log.Error($"读取目录失败：{path}", ex);
         }
 
+        // 读取期间已经切换到别的目录（或又刷新了一次），丢弃这次结果
+        if (version != _loadVersion)
+            return;
+
+        _loadFailed = failed;
+        _isLoading = false;
+        _entries = entries;
         _selectionAnchor = null;
 
         // 勾选只在关闭窗口或点击「取消」时清空：切换目录、刷新、排序、显示隐藏文件都保持
@@ -405,7 +435,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         }
     }
 
-    private List<FileEntry> ReadRealDirectory(string path)
+    private static List<FileEntry> ReadRealDirectory(string path, bool showHidden)
     {
         var result = new List<FileEntry>();
 
@@ -413,7 +443,7 @@ public partial class FileExplorerViewModel : ViewModelBase
         {
             try
             {
-                if (!ShowHiddenFiles && IsHiddenOrSystem(info))
+                if (!showHidden && IsHiddenOrSystem(info))
                     continue;
 
                 if (info is DirectoryInfo directory)
@@ -485,6 +515,17 @@ public partial class FileExplorerViewModel : ViewModelBase
         RaiseCommandStates();
     }
 
+    /// <summary>
+    /// 点击列表空白处：只取消当前目录里看得见的选中，
+    /// 其它目录记住的勾选仍保留（全局清空只由顶部「取消」或关闭窗口触发）。
+    /// </summary>
+    public void ClearVisibleSelection()
+    {
+        ClearSelection(resetAnchor: true);
+        SyncSelectionFromCurrentEntries();
+        RaiseCommandStates();
+    }
+
     /// <summary>顶部菜单「取消」：清空所有已勾选项目（含其它目录记住的勾选）。</summary>
     [RelayCommand]
     private void CancelSelection() => ClearSelection();
@@ -520,14 +561,14 @@ public partial class FileExplorerViewModel : ViewModelBase
     // ---------- 文件操作 ----------
 
     [RelayCommand(CanExecute = nameof(CanModify))]
-    private void NewFolder()
+    private async Task NewFolder()
     {
         try
         {
             var path = UniqueDestination(_currentPath, "新建文件夹", isDirectory: true);
             Directory.CreateDirectory(path);
 
-            LoadDirectory(FileListChangeKind.Navigation);
+            await LoadDirectoryAsync(FileListChangeKind.Navigation);
 
             var created = _entries.FirstOrDefault(e =>
                 string.Equals(e.Path, path, StringComparison.OrdinalIgnoreCase));
@@ -559,7 +600,8 @@ public partial class FileExplorerViewModel : ViewModelBase
         _clipboardIsCut = cut;
 
         // 同步写入系统剪贴板，让资源管理器也能直接粘贴
-        FileClipboard.TrySetFiles(paths, cut);
+        if (!FileClipboard.TrySetFiles(paths, cut))
+            UserMessage?.Invoke("系统剪贴板正被其他程序占用，本次复制/剪切只在本窗口内有效，请稍后再试。");
 
         RaiseCommandStates();
     }
@@ -571,9 +613,15 @@ public partial class FileExplorerViewModel : ViewModelBase
     [RelayCommand(CanExecute = nameof(CanPaste))]
     private async Task PasteAsync()
     {
-        var sources = ResolveClipboard(out var isCut);
+        var (sources, isCut, status) = await ResolveClipboardAsync();
+
         if (sources.Count == 0)
+        {
+            if (status == ClipboardStatus.Busy)
+                UserMessage?.Invoke("系统剪贴板正被其他程序占用，请稍后再试。");
+
             return;
+        }
 
         await RunTransferAsync(sources, _currentPath, isCut, clearClipboardWhenDone: true);
     }
@@ -651,11 +699,11 @@ public partial class FileExplorerViewModel : ViewModelBase
             OperationPercent = value.Percent;
             OperationDetail = value.Detail;
             OperationItemsText = $"{value.DoneItems} / {value.TotalItems} 个项目";
-            OperationSizeText = $"{FormatBytes(value.DoneBytes)} / {FormatBytes(value.TotalBytes)}";
+            OperationSizeText = $"{ByteSize.Format(value.DoneBytes)} / {ByteSize.Format(value.TotalBytes)}";
             OperationSpeedText = IsOperationPaused
                 ? "已暂停"
                 : value.BytesPerSecond > 0
-                    ? $"{FormatBytes((long)value.BytesPerSecond)}/s"
+                    ? $"{ByteSize.Format((long)value.BytesPerSecond)}/s"
                     : string.Empty;
         });
 
@@ -689,21 +737,35 @@ public partial class FileExplorerViewModel : ViewModelBase
             FileClipboard.Clear();
         }
 
-        LoadDirectory(FileListChangeKind.Navigation);
+        await LoadDirectoryAsync(FileListChangeKind.Navigation);
         return !cancelled;
     }
 
-    private List<string> ResolveClipboard(out bool cut)
+    /// <summary>
+    /// 解析粘贴源：优先系统剪贴板（可与资源管理器互通），其次应用内剪贴板。
+    /// 读取放在后台 STA 线程，剪贴板被占用时最多重试约 125ms，期间不阻塞 UI。
+    /// </summary>
+    private async Task<(List<string> Paths, bool Cut, ClipboardStatus Status)> ResolveClipboardAsync()
     {
-        var system = FileClipboard.GetFiles(out var systemCut);
-        if (system.Count > 0)
+        var (system, systemCut, status) = await Task.Run(() =>
         {
-            cut = systemCut;
-            return system;
-        }
+            List<string> paths = [];
+            var cut = false;
+            var readStatus = ClipboardStatus.Empty;
 
-        cut = _clipboardIsCut;
-        return [.. _clipboardPaths];
+            RunSta(() => paths = FileClipboard.GetFiles(out cut, out readStatus));
+
+            return (paths, cut, readStatus);
+        });
+
+        if (system.Count > 0)
+            return (system, systemCut, ClipboardStatus.Ok);
+
+        // 系统剪贴板被占用且应用内也没有内容时，交给调用方提示用户
+        if (status == ClipboardStatus.Busy && _clipboardPaths.Count == 0)
+            return ([], false, ClipboardStatus.Busy);
+
+        return ([.. _clipboardPaths], _clipboardIsCut, status);
     }
 
     [RelayCommand]
@@ -795,7 +857,7 @@ public partial class FileExplorerViewModel : ViewModelBase
             EndOperation();
         }
 
-        LoadDirectory(FileListChangeKind.Navigation);
+        await LoadDirectoryAsync(FileListChangeKind.Navigation);
     }
 
     private static void RunSta(Action action)
@@ -922,6 +984,8 @@ public partial class FileExplorerViewModel : ViewModelBase
         }
 
         var reporter = new OperationReporter(progress);
+        // 整个传输共用一个读写缓冲区：大量小文件时避免每个文件都分配 1MB 大对象
+        var buffer = new byte[1024 * 1024];
         long doneBytes = 0;
         var doneItems = 0;
         var succeeded = 0;
@@ -965,12 +1029,12 @@ public partial class FileExplorerViewModel : ViewModelBase
                 if (plan.IsDirectory)
                 {
                     CopyDirectoryWithProgress(plan.Source, destination, ref doneBytes, ref doneItems,
-                        totalBytes, totalItems, reporter, token);
+                        totalBytes, totalItems, reporter, buffer, token);
                 }
                 else
                 {
                     CopyFileWithProgress(plan.Source, destination, ref doneBytes, ref doneItems,
-                        totalBytes, totalItems, reporter, token);
+                        totalBytes, totalItems, reporter, buffer, token);
                 }
 
                 if (deleteSource)
@@ -1000,17 +1064,17 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     private void CopyFileWithProgress(string source, string destination,
         ref long doneBytes, ref int doneItems, long totalBytes, int totalItems,
-        OperationReporter reporter, CancellationToken token)
+        OperationReporter reporter, byte[] buffer, CancellationToken token)
     {
         WaitIfPaused(token);
-        var buffer = new byte[1024 * 1024];
 
         try
         {
+            // 已自行按 1MB 分块读写，FileStream 不再叠加内部缓冲区（海量小文件时省掉每文件 2MB 分配）
             using var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite,
-                buffer.Length, FileOptions.SequentialScan);
+                1, FileOptions.SequentialScan);
             using var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, buffer.Length);
+                FileShare.None, 1);
 
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
@@ -1047,7 +1111,7 @@ public partial class FileExplorerViewModel : ViewModelBase
 
     private void CopyDirectoryWithProgress(string source, string destination,
         ref long doneBytes, ref int doneItems, long totalBytes, int totalItems,
-        OperationReporter reporter, CancellationToken token)
+        OperationReporter reporter, byte[] buffer, CancellationToken token)
     {
         WaitIfPaused(token);
         Directory.CreateDirectory(destination);
@@ -1055,13 +1119,13 @@ public partial class FileExplorerViewModel : ViewModelBase
         foreach (var file in Directory.EnumerateFiles(source))
         {
             CopyFileWithProgress(file, Path.Combine(destination, Path.GetFileName(file)),
-                ref doneBytes, ref doneItems, totalBytes, totalItems, reporter, token);
+                ref doneBytes, ref doneItems, totalBytes, totalItems, reporter, buffer, token);
         }
 
         foreach (var directory in Directory.EnumerateDirectories(source))
         {
             CopyDirectoryWithProgress(directory, Path.Combine(destination, Path.GetFileName(directory)),
-                ref doneBytes, ref doneItems, totalBytes, totalItems, reporter, token);
+                ref doneBytes, ref doneItems, totalBytes, totalItems, reporter, buffer, token);
         }
 
         try { Directory.SetLastWriteTime(destination, Directory.GetLastWriteTime(source)); } catch { }
@@ -1098,7 +1162,7 @@ public partial class FileExplorerViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void ConfirmRename()
+    private async Task ConfirmRename()
     {
         var entry = _renameEntry;
         var newName = RenameText.Trim();
@@ -1115,7 +1179,7 @@ public partial class FileExplorerViewModel : ViewModelBase
             else
                 File.Move(entry.Path, destination);
 
-            LoadDirectory(FileListChangeKind.Navigation);
+            await LoadDirectoryAsync(FileListChangeKind.Navigation);
         }
         catch (Exception ex)
         {
@@ -1127,11 +1191,11 @@ public partial class FileExplorerViewModel : ViewModelBase
     private void CancelRename() => IsRenamePromptVisible = false;
 
     [RelayCommand(CanExecute = nameof(CanOpenSelected))]
-    private void OpenSelected()
+    private async Task OpenSelected()
     {
         var entry = SelectedEntries.FirstOrDefault();
         if (entry is not null)
-            Open(entry);
+            await OpenAsync(entry);
     }
 
     private bool CanOpenSelected() => _entries.Any(e => e.IsSelected);
@@ -1197,22 +1261,6 @@ public partial class FileExplorerViewModel : ViewModelBase
         NewFolderCommand.NotifyCanExecuteChanged();
         OpenSelectedCommand.NotifyCanExecuteChanged();
         ShowPropertiesCommand.NotifyCanExecuteChanged();
-    }
-
-    private static readonly string[] SizeUnits = ["B", "KB", "MB", "GB", "TB"];
-
-    private static string FormatBytes(long bytes)
-    {
-        double size = bytes;
-        var unit = 0;
-
-        while (size >= 1024 && unit < SizeUnits.Length - 1)
-        {
-            size /= 1024;
-            unit++;
-        }
-
-        return $"{size:0.#} {SizeUnits[unit]}";
     }
 
     private static bool IsSameOrChild(string candidate, string parent)
@@ -1330,28 +1378,27 @@ public partial class FileExplorerViewModel : ViewModelBase
             GroupBy = target;
     }
 
-    /// <summary>折叠/展开单个分组：只切换该分组的状态，由视图的高度过渡完成动画。</summary>
+    /// <summary>折叠/展开单个分组：扁平列表里靠重建行来实现，窗口按这里的状态只给受影响的行做动画。</summary>
+    public (string Key, bool Expanding)? LastGroupToggle { get; private set; }
+
     public void ToggleGroup(string key)
     {
-        var group = Items.OfType<FileGroupRow>().FirstOrDefault(g => g.Key == key);
-        if (group is null)
-            return;
-
-        group.IsExpanded = !group.IsExpanded;
-
-        if (group.IsExpanded)
+        if (!_collapsedGroups.Add(key))
             _collapsedGroups.Remove(key);
-        else
-            _collapsedGroups.Add(key);
+
+        LastGroupToggle = (key, !_collapsedGroups.Contains(key));
+        Rebuild(FileListChangeKind.GroupToggle);
     }
 
     [RelayCommand]
     private void ExpandAllGroups()
     {
-        _collapsedGroups.Clear();
+        if (GroupBy == FileGroupBy.None)
+            return;
 
-        foreach (var group in Items.OfType<FileGroupRow>())
-            group.IsExpanded = true;
+        _collapsedGroups.Clear();
+        LastGroupToggle = null;
+        Rebuild(FileListChangeKind.GroupToggle);
     }
 
     [RelayCommand]
@@ -1361,22 +1408,24 @@ public partial class FileExplorerViewModel : ViewModelBase
             return;
 
         foreach (var group in Items.OfType<FileGroupRow>())
-        {
-            group.IsExpanded = false;
             _collapsedGroups.Add(group.Key);
-        }
+
+        LastGroupToggle = null;
+        Rebuild(FileListChangeKind.GroupToggle);
     }
 
     private void Rebuild(FileListChangeKind kind)
     {
-        Items.Clear();
         _displayEntries.Clear();
+
+        // 先在局部集合里拼装好再整体赋值：大目录下避免几百上千次集合变更通知
+        var items = new ObservableCollection<FileListItem>();
 
         if (GroupBy == FileGroupBy.None)
         {
             foreach (var entry in SortedEntries(_entries))
             {
-                Items.Add(entry);
+                items.Add(entry);
                 _displayEntries.Add(entry);
             }
         }
@@ -1384,20 +1433,24 @@ public partial class FileExplorerViewModel : ViewModelBase
         {
             foreach (var bucket in BuildGroups())
             {
-                var group = new FileGroupRow(bucket.Key, bucket.Title)
+                var expanded = !_collapsedGroups.Contains(bucket.Key);
+                items.Add(new FileGroupRow(bucket.Key, bucket.Title, bucket.Entries.Count)
                 {
-                    IsExpanded = !_collapsedGroups.Contains(bucket.Key),
-                };
+                    IsExpanded = expanded,
+                });
 
+                // 展开的行与标题行放进同一个扁平列表：滚动时逐行虚拟化，大分组也不会一次建完
                 foreach (var entry in SortedEntries(bucket.Entries))
                 {
-                    group.Entries.Add(entry);
                     _displayEntries.Add(entry);
-                }
 
-                Items.Add(group);
+                    if (expanded)
+                        items.Add(entry);
+                }
             }
         }
+
+        Items = items;
 
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(ItemCountText));
@@ -1405,9 +1458,10 @@ public partial class FileExplorerViewModel : ViewModelBase
         Rebuilt?.Invoke(kind);
     }
 
-    private List<FileEntry> SortedEntries(IEnumerable<FileEntry> source)
+    private List<FileEntry> SortedEntries(IReadOnlyCollection<FileEntry> source)
     {
-        var list = new List<FileEntry>(source);
+        // 集合表达式参数：直接按源集合数量预分配容量，避免扩容与二次枚举
+        List<FileEntry> list = [with(capacity: source.Count), .. source];
         list.Sort(_entryComparer);
         return list;
     }
