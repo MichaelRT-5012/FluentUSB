@@ -1,6 +1,6 @@
 # FluentUSB 项目交接说明
 
-> 更新日期：2026-11-21　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
+> 更新日期：2026-12-13　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
 
 ---
 
@@ -48,15 +48,19 @@ Services/
   BackdropNative.cs        DWM/Mica/Acrylic 的 P/Invoke
   SettingsStore.cs         设置加载/保存/变更事件
   InstanceBridge.cs        命名管道：第二个实例通知已有实例
+  UpdateService.cs         GitHub Releases 检查、频道识别、版本比较、资产选择
+  UpdateDeploymentService.cs 更新包下载（多段并行）、校验、自替换部署与启动清理
   Log.cs                   文件日志
 ViewModels/
   MainWindowViewModel.cs   已连接 U 盘列表、空状态、状态文案
   SettingsViewModel.cs     外观/弹窗设置、背景展开状态、重置
+  UpdateViewModel.cs       更新页状态、频道选项、下载安装与版本彩蛋
   UsbDriveViewModel.cs     单个 U 盘的展示数据
 Views/
   MainWindow.axaml         主窗口（列表 / 空状态 / 设置入口）
-  SettingsWindow.axaml     设置窗口（导航 + 外观页 + 关于页）
+  SettingsWindow.axaml     设置窗口（导航 + 外观页 + 更新页 + 关于页）
   UsbToastWindow.axaml     插入提示弹窗（卡片式 / 整窗式）
+  UpdateToastWindow.axaml  启动自动检查到新版本时的提示浮窗
   InstanceConflictWindow.axaml  重复启动提示窗（重启/显示主窗口/打开设置/取消）
 Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应用分发）
 ```
@@ -178,3 +182,131 @@ Stop-Process -Name FluentUSB -Force
 - 设置：`%AppData%\FluentUSB\settings.json`
 - 真实设备验证：插入/拔出 U 盘观察弹窗、主窗口列表、托盘菜单。
 - SDK 版本：根目录 `global.json` 锁定 .NET 11（`rollForward: latestFeature`），CI 的 `setup-dotnet` 也用 `11.0.x`；升级 SDK 大版本时需同步这三处。
+
+---
+
+## 7. 自动更新机制与发布规范（2026-12-13）
+
+设置页左侧「更新」分类（`SettingsWindow.axaml` + `UpdateViewModel`），顶部是 48px 图标 + 24px 状态标题的主区域，下面是「更新选项」卡片。相关文件：
+
+| 文件 | 职责 |
+|---|---|
+| `Models/UpdateInfo.cs` | 频道枚举、Release/资产/检查结果、当前构建信息 |
+| `Services/UpdateService.cs` | 拉取 GitHub Releases、频道分类、版本比较、按架构选包 |
+| `Services/UpdateDeploymentService.cs` | 多段下载、校验、自替换（含 UAC）、启动清理 |
+| `ViewModels/UpdateViewModel.cs` | 页面状态、频道/自动检查设置、下载安装命令、两个彩蛋 |
+| `Views/UpdateToastWindow.axaml(.cs)` | 启动时发现新版本的提示浮窗 |
+| `App.axaml.cs` | 启动 3 秒后按设置静默检查并弹浮窗 |
+
+### 7.1 构建标识与当前频道识别
+
+- 正式版 / Beta 只依赖 `FluentUSB.csproj` 的 `<Version>`（如 `0.2.0`、`0.2.0-beta.1`），程序集 `InformationalVersion` 作为运行时版本来源。
+- nightly 由工作流传入 MSBuild 属性，csproj 注入程序集元数据：
+  - `-p:BuildChannel=nightly` → `AssemblyMetadata("FluentUSB.Channel", "nightly")`
+  - `-p:BuildTag=Nightly-yyyy-MM-dd-HHmm` → `AssemblyMetadata("FluentUSB.BuildTag", ...)`
+- `UpdateService.DetectCurrentBuild()` 的判定顺序：先读元数据；没有元数据时，`Version` 带预发布后缀视为 Beta，否则正式版。
+- nightly 的“当前版本时间”优先用标签里的时间（按 `Asia/Shanghai` 解析），没有标签时退回当前 exe 的最后写入时间（`InstalledAt`）。
+- 版本号解析支持 `v0.2.0`、`0.2.0-beta.1`、`0.2.0-rc.1+sha`；要件为 `major.minor[.patch]`，`+` 后的构建元数据会被忽略。
+
+### 7.2 Release 分类、频道与比较规则
+
+分类（`ParseRelease`）：
+
+1. draft 一律忽略；
+2. tag 或 name 以 `Nightly` 开头 → **Nightly**（优先级最高，即使 GitHub 标记为 pre-release）；
+3. 其余 `prerelease = true` → **Beta**；
+4. 其余 → **稳定版**。
+
+检查频道（设置项 `UpdateChannel`，默认 `Auto`）：
+
+| 设置值 | 实际检查 |
+|---|---|
+| 自动（Auto） | 跟随当前构建的频道 |
+| 正式版 | 只看稳定版 |
+| Beta | 稳定版 + Beta（取更新者） |
+| Nightly | 只看 Nightly |
+
+比较规则：
+
+- Nightly 之间按标签时间比较（解析失败用 `published_at`），与当前构建则比较 `NightlyTime` / `InstalledAt`。
+- 稳定版 / Beta 按语义版本比较；主体版本相同时，正式版 > 预发布版，预发布段逐段比较，完全相同再用发布时间兜底。
+- 只请求 `per_page=30`，即最近 30 条 release；更早的版本不参与比较与彩蛋判定。
+- 展示版本：稳定版 / Beta 去掉 `v` 前缀，Nightly 显示完整标签。
+
+### 7.3 更新页状态与两个彩蛋
+
+正常状态：尚未检查 → 正在检查（进度条）→ 发现新版本（版本对比、日期、更新日志摘要、下载并安装/发行说明）/ 当前已是最新版本 / 检查失败（网络原因分类提示）。
+
+彩蛋一（“前无古人，后无来者”）：
+
+- 条件：**不区分频道**，GitHub 上没有任何 release 与当前版本号一致。nightly 用注入标签精确匹配，稳定版/Beta 用语义版本（含预发布段）相等匹配。
+- 顶部标题「前无古人，后无来者」，副文案说明可能是开发者失误，并提示可强制更新。
+- 出现「强制更新」按钮：跳过版本比较，直接下载所选频道的最新 release 并安装；所选频道没有 release 时按钮不显示。
+
+彩蛋二（“只有更新，没有最新”）：
+
+- 条件：程序**自身频道**的最新 release 比当前构建还旧。
+- 无可用更新：标题「只有更新，没有最新」，下方绿色文字（`UpdateSuccessBrush`）。
+- 与「发现新版本」冲突：标题仍显示「发现新版本」，下方绿色文字追加“您仍可选择更新到最新版本”，下载流程正常。
+
+### 7.4 启动自动检查与提示
+
+- `CheckUpdatesOnStartup`（默认开启）：应用启动 3 秒后静默检查一次，仅当成功且存在更新时弹 `UpdateToastWindow`；失败、已是最新、彩蛋状态都不打扰用户。
+- 浮窗点击进入设置「更新」页；倒计时沿用插入弹窗的时长设置（`PopupDurationSeconds`，最少 4 秒），悬停暂停。
+- 启动检查使用设置里的频道偏好（Auto 时跟随当前构建频道）。
+
+### 7.5 下载与部署（自替换）
+
+下载（`UpdateDeploymentService.DownloadAsync`）：
+
+- 保存目录：`%LocalAppData%\FluentUSB\updates\<资产名>`，下载中写 `.part`，校验通过才改名。
+- 优先多段并行：按约 2MB 一段、限制 **8～32 段**（`CalculateSegments`），每段 HTTP `Range` 独立请求；单片最多重试 3 次，重试时回退该段已计入的进度，避免总进度虚高。
+- 任一分段持续失败、服务器返回非 206、或资产未提供大小时，清理分段并回退单线程下载；回退时进度归零重新上报。
+- 校验：先比对资产 `size`；GitHub 提供 `digest`（`sha256:...`）时再校验 SHA-256，不匹配直接中止并删除临时文件。
+- 进度：`UpdateDownloadProgress` 只带已下载字节/总字节，百分比与实时速度由 VM 计算，界面显示 `已下载 / 总量 · 速度/s`。
+
+安装（`TryApply`）：
+
+- 目录可写：把正在运行的 exe 改名为 `<exe>.old`（Windows 允许重命名运行中的 exe）→ 复制新 exe 到原路径；复制失败自动把 `.old` 改回来。
+- 目录不可写（如 Program Files）：写一个临时 PowerShell 脚本，`runas` 提权后执行同样的改名 + 复制，等待进程退出并检查退出码；用户取消 UAC 会提示“已取消管理员授权”。
+- 安装完成后状态变为「更新已就绪」，出现「重启并应用」；点击调用 `App.RestartApplication()`，沿用 `--relaunch <pid>` 机制拉起新进程并退出当前实例。
+- 下次启动 `Program.Main` 调用 `UpdateDeploymentService.CleanupAtStartup()`：删除 `<exe>.old` 与整个 updates 缓存目录（best-effort，失败只记日志）。
+
+错误提示由 `UpdateService.DescribeError` 分类：DNS 解析失败、无法连接（提示可能需要代理）、超时、API 限流（403/429）、5xx、404、其他 HTTP 状态。
+
+### 7.6 打包与发布规范（必须遵守）
+
+更新页依赖**资产命名与 release 结构**，发布时任何一项不符都会导致无法自动更新：
+
+1. **产物形态**：每个架构一个自包含单文件 exe（与 nightly 一致），必须带内置字体与运行时，用户无需安装 .NET。
+2. **资产命名**：`FluentUSB-<tag>-<rid>.exe`，其中 `<rid>` 只能是 `win-x64` / `win-x86` / `win-arm64`。
+   - 更新端按 `EndsWith("-<当前进程 RID>.exe")` 精确挑选，其次兼容名称中包含 RID 的 exe。
+   - 三个架构必须传到**同一个 release**；缺少当前架构资产时页面提示“该版本没有适用于 win-xxx 的安装包”。
+3. **Tag / 版本约定**：
+   - 正式版：`<Version>` 不带后缀（如 `0.2.0`），tag `v0.2.0`，GitHub release 不勾 pre-release。
+   - Beta：`<Version>` 带预发布后缀（如 `0.2.0-beta.1`），tag `v0.2.0-beta.1`，GitHub release 勾选 pre-release。
+   - Nightly：标签固定 `Nightly-yyyy-MM-dd-HHmm`（北京时间），由 nightly.yml 生成；同分钟重名会追加短 SHA。nightly 由工作流创建为 pre-release，但分类以 `Nightly` 前缀为准，不受影响。
+4. **打包命令**（nightly.yml 已固化，手动发布照抄）：
+
+```powershell
+dotnet publish FluentUSB.csproj -c Release -r win-x64 --self-contained true `
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none `
+  -p:BuildChannel=nightly -p:BuildTag=Nightly-yyyy-MM-dd-HHmm -o out/win-x64
+Rename-Item out/win-x64/FluentUSB.exe "FluentUSB-<tag>-win-x64.exe"
+```
+
+   - 稳定版 / Beta 不要传 `BuildChannel` / `BuildTag`，版本完全由 `<Version>` 决定。
+   - 删除 pdb，只上传 exe。
+5. **发布后不要改名或删除资产**：老版本客户端按名称匹配；删除当前版本的 release 会让彩蛋一触发。
+6. **Release 正文**会成为更新页的“更新日志摘要”（去掉 Markdown 标题/列表符号，截断到 320 字符），请保持简洁、把重要变更写在前面。
+7. **草稿 release 不参与检查**；发布前确认已真正 publish。
+8. **频率限制**：匿名 GitHub API 每小时 60 次，只拉最近 30 条 release；不要靠堆积 release 做归档。
+9. **安全边界**：目前只做 TLS + GitHub 提供的 SHA-256 + 大小校验，**没有代码签名**；SmartScreen 可能对下载的 exe 报警。若后续加签名，保持文件名约定不变即可。
+
+### 7.7 本地验证建议
+
+- 当前开发构建（`<Version>0.1.0</Version>`，无对应 release）检查时应触发彩蛋一；切到 Nightly 频道可看到「强制更新」。
+- 测正常更新流程：临时把 `<Version>` 调高（如 `0.1.1`），按 7.6 发布一个 release（可先发 beta + pre-release），旧版本检查应显示“发现新版本”。
+- 测并行下载：看日志 `更新包已下载：...（N 字节，32 段并行）`；断网/限流时应出现回退单线程的 Warn 日志。
+- 测部署：安装后应出现「重启并应用」，重启后版本号变化、`.old` 被清理；目录不可写时验证 UAC 提权与取消授权的提示。
+- 桌面参数测试时先 `Stop-Process -Name FluentUSB -Force`，避免旧实例锁 bin 或触发单实例。
