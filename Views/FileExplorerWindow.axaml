@@ -400,14 +400,11 @@
                     PointerPressed="OnRowPressed"
                     PointerMoved="OnRowPointerMoved"
                     PointerReleased="OnRowPointerReleased"
-                    PointerCaptureLost="OnRowPointerCaptureLost"
-                    Tapped="OnRowTapped"
-                    DoubleTapped="OnRowDoubleTapped">
+                    PointerCaptureLost="OnRowPointerCaptureLost">
                 <Grid Height="38" Margin="16,0" ColumnDefinitions="32,*">
                     <CheckBox Grid.Column="0" Classes="RowCheck"
                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
                               Click="OnRowCheckClick"
-                              DoubleTapped="OnRowCheckDoubleTapped"
                               ToolTip.Tip="选择"/>
                     <Grid Grid.Column="1">
                         <Grid.ColumnDefinitions>

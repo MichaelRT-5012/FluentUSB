@@ -125,14 +125,28 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private bool _touchDragArmed;
     private bool _touchDragStarting;
 
-    // 长按已触发拖拽/菜单后，抑制同一次手势冒出的 Tapped，避免又选中或打开
-    private bool _suppressNextTouchTap;
+    // 触屏点按候选：按下时记录，抬起时决定选中还是打开（双击）；滑动或拖拽会作废。
+    // 不再依赖 Tapped/DoubleTapped，避免指针捕获导致手势事件丢失。
+    private IPointer? _tapPointer;
+    private FileEntry? _tapEntry;
+    private bool _tapIsDouble;
 
     // 鼠标拖拽：按住行后移动超过阈值才开始拖出
     private PointerPressedEventArgs? _dragPressed;
     private FileEntry? _dragEntry;
     private Point _dragStartPoint;
     private Border? _dropRow;
+
+    // 双击打开：自己按「同一条目 + 系统双击间隔」判定，鼠标与触屏共用，不依赖 Avalonia 的 DoubleTapped。
+    // 行在按下阶段会捕获指针，手势识别的目标会在两次点击之间漂移，导致双击事件时有时无。
+    private string? _lastPressPath;
+    private DateTime _lastPressTime;
+
+    private static readonly TimeSpan DoubleClickInterval =
+        TimeSpan.FromMilliseconds(GetDoubleClickTime());
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     private ResizeTarget _resizeTarget;
     private double _resizeStartX;
@@ -281,6 +295,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         // 右键：先选中该行，再弹出右键菜单
         if (point.Properties.IsRightButtonPressed)
         {
+            _lastPressPath = null;
+
             if (!entry.IsSelected)
                 _viewModel.SelectEntry(entry, ctrl: false, shift: false);
 
@@ -294,14 +310,35 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         // 复选框自己处理点击，不参与行选中/长按/拖拽
         if (IsFromCheckBox(e.Source))
+        {
+            _lastPressPath = null;
             return;
+        }
 
-        // 触屏：按下先不改选中，避免滑动时误选。
-        // 点按由 Tapped 处理：第一次选中，再次点按同一项直接打开。
+        // 触屏：按下只登记点按候选，抬起时再决定选中还是打开；
+        // 滑动会作废候选，长按交给下面的计时器处理。
         if (e.Pointer.Type == PointerType.Touch)
         {
-            _suppressNextTouchTap = false;
+            _tapPointer = e.Pointer;
+            _tapEntry = entry;
+            _tapIsDouble = RememberPress(entry, e);
             StartTouchHold(row, entry, e);
+            return;
+        }
+
+        // 鼠标/触控笔：按下阶段判定双击，第二次按下直接打开
+        if (RememberPress(entry, e))
+        {
+            // 打开期间不进入拖拽，也避免第三次点击继续累加判定
+            _lastPressPath = null;
+            _dragPressed = null;
+            _dragEntry = null;
+
+            if (!entry.IsSelected)
+                _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+
+            e.Handled = true;
+            _ = OpenEntryAsync(entry);
             return;
         }
 
@@ -317,6 +354,22 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         e.Pointer.Capture(row);
 
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// 记录本次按下，并返回它是否构成双击：平台报告的第二次点击，
+    /// 或对同一条目在系统双击间隔内再次按下。鼠标与触屏共用。
+    /// </summary>
+    private bool RememberPress(FileEntry entry, PointerPressedEventArgs e)
+    {
+        var now = DateTime.UtcNow;
+        var isDouble = e.ClickCount == 2
+            || (string.Equals(_lastPressPath, entry.Path, StringComparison.OrdinalIgnoreCase)
+                && now - _lastPressTime <= DoubleClickInterval);
+
+        _lastPressPath = entry.Path;
+        _lastPressTime = now;
+        return isDouble;
     }
 
     private async void OnRowPointerMoved(object? sender, PointerEventArgs e)
@@ -340,6 +393,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         var entry = _dragEntry;
         _dragPressed = null;
         _dragEntry = null;
+
+        // 拖出过一次后，紧接着的按下不再算作双击
+        _lastPressPath = null;
 
         if (entry is not null)
             await BeginDragAsync(pressed, entry);
@@ -938,7 +994,13 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
 
         _touchDragStarting = true;
-        _suppressNextTouchTap = true;
+
+        // 拖出开始：本次手势不再算点按/双击
+        _tapPointer = null;
+        _tapEntry = null;
+        _tapIsDouble = false;
+        _lastPressPath = null;
+
         var pressed = _holdPressed;
         var entry = _holdEntry;
         CancelTouchGesture();
@@ -956,7 +1018,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void OpenRowMenuFromHold()
     {
-        _suppressNextTouchTap = true;
+        _lastPressPath = null;
 
         var entry = _holdEntry;
         CancelTouchGesture();
@@ -972,12 +1034,24 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void OnHoldPointerMoved(object? sender, PointerEventArgs e)
     {
+        var point = e.GetPosition(this);
+
+        // 点按候选：位移超过阈值即视为滑动并作废，不依赖长按跟踪是否还有效
+        if (ReferenceEquals(e.Pointer, _tapPointer)
+            && (Math.Abs(point.X - _holdStartPoint.X) > 14
+                || Math.Abs(point.Y - _holdStartPoint.Y) > 14))
+        {
+            _tapPointer = null;
+            _tapEntry = null;
+            _tapIsDouble = false;
+            _lastPressPath = null;
+        }
+
         if (_touchDragStarting
             || !ReferenceEquals(e.Pointer, _holdPointer)
             || (_holdTimer is null && !_touchDragArmed))
             return;
 
-        var point = e.GetPosition(this);
         var dx = Math.Abs(point.X - _holdStartPoint.X);
         var dy = Math.Abs(point.Y - _holdStartPoint.Y);
 
@@ -994,29 +1068,49 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void OnHoldPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (_touchDragStarting || !ReferenceEquals(e.Pointer, _holdPointer))
+        if (_touchDragStarting || e.Pointer.Type != PointerType.Touch)
             return;
 
+        // 点按候选与长按跟踪互相独立：即使长按跟踪因指针捕获变化被取消，
+        // 只要这次按下登记过，抬起时仍按点按处理。
+        var isTap = ReferenceEquals(e.Pointer, _tapPointer) && _tapEntry is not null;
+
+        if (!isTap && !ReferenceEquals(e.Pointer, _holdPointer))
+            return;
+
+        var tapEntry = _tapEntry;
+        var isDoubleTap = _tapIsDouble;
+
+        _tapPointer = null;
+        _tapEntry = null;
+        _tapIsDouble = false;
+
+        // 长按已就绪：松手弹菜单（菜单顺带处理选中）
         if (_touchDragArmed)
         {
             OpenRowMenuFromHold();
             return;
         }
 
-        // 未达到长按阈值：按点按处理。
-        // 第一次点按选中，已选中项再次点按直接打开；后续的 Tapped 事件不再重复处理。
-        var entry = _holdEntry;
         CancelTouchGesture();
 
-        if (entry is null)
+        if (tapEntry is null)
             return;
 
-        _suppressNextTouchTap = true;
+        // 双击：同一条目在系统双击间隔内第二次抬起，打开
+        if (isDoubleTap)
+        {
+            _lastPressPath = null;
 
-        if (entry.IsSelected)
-            _ = OpenEntryAsync(entry);
-        else
-            _viewModel.SelectEntry(entry, ctrl: false, shift: false);
+            if (!tapEntry.IsSelected)
+                _viewModel.SelectEntry(tapEntry, ctrl: false, shift: false);
+
+            _ = OpenEntryAsync(tapEntry);
+            return;
+        }
+
+        if (!tapEntry.IsSelected)
+            _viewModel.SelectEntry(tapEntry, ctrl: false, shift: false);
     }
 
     private void OnHoldPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
@@ -1027,33 +1121,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         CancelTouchGesture();
     }
 
-    // 触屏点按：第一次选中，已选中项再次点按即打开（不依赖系统双击判定，触屏更易触发）
-    private async void OnRowTapped(object? sender, TappedEventArgs e)
-    {
-        if (e.Pointer.Type != PointerType.Touch || IsFromCheckBox(e.Source))
-            return;
-
-        if (_suppressNextTouchTap)
-        {
-            _suppressNextTouchTap = false;
-            return;
-        }
-
-        if (sender is not Border { DataContext: FileEntry entry })
-            return;
-
-        e.Handled = true;
-
-        if (entry.IsSelected)
-        {
-            await OpenEntryAsync(entry);
-            return;
-        }
-
-        _viewModel.SelectEntry(entry, ctrl: false, shift: false);
-    }
-
-    /// <summary>打开文件或进入文件夹（鼠标双击与触屏二次点按共用）。</summary>
+    /// <summary>打开文件或进入文件夹（鼠标与触屏双击共用）。</summary>
     private async Task OpenEntryAsync(FileEntry entry)
     {
         if (entry.IsDirectory)
@@ -1097,26 +1165,6 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             entry.IsSelected = check.IsChecked == true;
 
         _viewModel.NotifySelectionChanged();
-    }
-
-    // 双击复选框不应打开文件/进入文件夹
-    private void OnRowCheckDoubleTapped(object? sender, TappedEventArgs e) => e.Handled = true;
-
-    private async void OnRowDoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (sender is not Border { DataContext: FileEntry entry })
-            return;
-
-        // 触屏的打开由 OnRowTapped 负责（第一次选中、再次点按打开），
-        // 这里再打开会与第二次点按重复，直接吞掉双击事件。
-        if (e.Pointer.Type == PointerType.Touch)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        e.Handled = true;
-        await OpenEntryAsync(entry);
     }
 
     // 上一级 / 后退：方向与进入子文件夹相反
@@ -1230,6 +1278,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         if (point.Properties.IsLeftButtonPressed)
             _viewModel.ClearVisibleSelection();
+
+        _lastPressPath = null;
     }
 
     // ---------- 键盘快捷键 ----------
