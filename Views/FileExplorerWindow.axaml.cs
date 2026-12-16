@@ -457,12 +457,28 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (data.Items.Count == 0)
             return;
 
+        // 触屏长按后手指早已按下，Windows 模拟的鼠标左键按下在按下瞬间就已发出；
+        // Avalonia 12.2.1 的 DoDragDropAsync 对触屏会等待一个未来的 WM_LBUTTONDOWN 才启动 OLE 拖拽，
+        // 此时永远等不到，导致松手直接取消。换成合成鼠标指针可让它直接启动原生 OLE 拖拽。
+        var trigger = pressed;
+        if (pressed.Pointer.Type == PointerType.Touch)
+        {
+            trigger = new PointerPressedEventArgs(
+                this,
+                SyntheticMousePointer,
+                this,
+                pressed.GetPosition(this),
+                pressed.Timestamp,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonPressed),
+                KeyModifiers.None);
+        }
+
         // OLE 拖拽接管指针前释放本地捕获
         pressed.Pointer.Capture(null);
 
         try
         {
-            await DragDrop.DoDragDropAsync(pressed, data,
+            await DragDrop.DoDragDropAsync(trigger, data,
                 DragDropEffects.Copy | DragDropEffects.Move);
         }
         catch
@@ -470,6 +486,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             // 拖拽被取消时忽略
         }
     }
+
+    /// <summary>
+    /// 仅用于触发 Avalonia 直接启动原生 OLE 拖拽的合成鼠标指针，不参与实际输入路由。
+    /// </summary>
+    private static readonly Pointer SyntheticMousePointer =
+        new(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true);
 
     // ---------- 一键复制到桌面 / 系统位置 / U 盘 ----------
 
@@ -967,7 +989,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _holdPointer = e.Pointer;
         _holdStartPoint = e.GetPosition(this);
 
-        _holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        // 阈值不宜过长：Windows 对触屏默认的「按住」右键手势约 500ms，太长会与拖拽准备冲突
+        _holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _holdTimer.Tick += (_, _) => ArmTouchDrag();
         _holdTimer.Start();
     }
@@ -1194,6 +1217,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
 
         _isNavigating = true;
+        var handoffToEnterAnimation = false;
 
         try
         {
@@ -1211,6 +1235,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             // 目录在后台读取，读完后再把列表整体换掉；期间界面照常响应
             await navigate();
 
+            handoffToEnterAnimation = true;
             Dispatcher.UIThread.Post(() =>
             {
                 _suppressListAnimation = false;
@@ -1218,8 +1243,19 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
                 AnimateRows(GetListRows(), enterTransform, 140, 3, new CubicEaseOut());
             }, DispatcherPriority.Background);
         }
+        catch (Exception ex)
+        {
+            Log.Error("切换目录动画失败", ex);
+        }
         finally
         {
+            // 读取失败时列表不能一直保持在隐藏状态
+            if (!handoffToEnterAnimation)
+            {
+                _suppressListAnimation = false;
+                FileList.Opacity = 1;
+            }
+
             _isNavigating = false;
         }
     }
@@ -1259,12 +1295,18 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         }
     }
 
-    // 点击列表空白处取消选择；右键空白处弹出菜单（点在滚动条上时忽略）
+    // 点击列表空白处取消选择；右键空白处弹出菜单（点在滚动条、行或按钮上时忽略）
     private void OnListBackgroundPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Source is Visual visual
-            && visual.GetSelfAndVisualAncestors().OfType<ScrollBar>().Any())
-            return;
+        if (e.Source is Visual visual)
+        {
+            var ancestors = visual.GetSelfAndVisualAncestors();
+            if (ancestors.OfType<ScrollBar>().Any()
+                || ancestors.OfType<Button>().Any()
+                || ancestors.OfType<CheckBox>().Any()
+                || ancestors.Any(v => v is Border border && border.Classes.Contains("FileRow")))
+                return;
+        }
 
         var point = e.GetCurrentPoint(this);
 
@@ -1908,9 +1950,11 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void EndColumnResize()
     {
-        _resizePointer?.Capture(null);
+        var pointer = _resizePointer;
         _resizePointer = null;
         _resizeTarget = ResizeTarget.None;
+        // 先清空字段再释放捕获，避免 CaptureLost 回调重入
+        pointer?.Capture(null);
     }
 
     private static int ColumnIndex(ResizeTarget target) => target switch
