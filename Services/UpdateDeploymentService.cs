@@ -6,6 +6,7 @@ using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentUSB.Models;
@@ -344,11 +345,19 @@ internal static class UpdateDeploymentService
             $"  Move-Item -LiteralPath {Quote(currentExe)} -Destination {Quote(oldExe)} -Force",
             $"  Copy-Item -LiteralPath {Quote(newExePath)} -Destination {Quote(currentExe)} -Force",
             "  exit 0",
-            "} catch { exit 1 }");
+            "} catch {",
+            "  try {",
+            $"    if ((Test-Path -LiteralPath {Quote(oldExe)}) -and -not (Test-Path -LiteralPath {Quote(currentExe)})) {{",
+            $"      Move-Item -LiteralPath {Quote(oldExe)} -Destination {Quote(currentExe)} -Force",
+            "    }",
+            "  } catch { }",
+            "  exit 1",
+            "}");
 
         try
         {
-            File.WriteAllText(scriptPath, script);
+            // Windows PowerShell 5.1 会把不带 BOM 的脚本按 ANSI 解码，中文路径会变成乱码
+            File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         }
         catch (Exception ex)
         {

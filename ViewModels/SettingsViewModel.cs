@@ -422,6 +422,7 @@ public partial class SettingsViewModel : ObservableObject
 
         _synchronizing = false;
         UpdateOpacityAvailability();
+        OnPropertyChanged(nameof(ToastOpacityEnabled));
         Updates.ReloadFromSettings();
 
         SettingsStore.NotifyAppearance();

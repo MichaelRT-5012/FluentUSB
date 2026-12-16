@@ -382,7 +382,6 @@ public partial class App : Application
 
         // 先把尚未落盘的设置写完，新进程启动时会立即读取
         SettingsStore.SaveNow();
-        _usbMonitor?.Dispose();
 
         try
         {
@@ -398,6 +397,7 @@ public partial class App : Application
         }
 
         Log.Info("用户选择重新启动程序");
+        _usbMonitor?.Dispose();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
@@ -537,10 +537,9 @@ public partial class App : Application
         }
     }
 
-    // U 盘插拔：同步主托盘菜单、U 盘托盘可见性与浮层
+    // U 盘插拔：只同步 U 盘托盘可见性与浮层，主托盘菜单内容是固定的
     private void OnDrivesChanged()
     {
-        RebuildTrayMenu();
         UpdateUsbTray();
     }
 

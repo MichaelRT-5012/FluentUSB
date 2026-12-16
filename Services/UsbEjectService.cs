@@ -302,6 +302,9 @@ internal static class UsbEjectService
         if (text.Length > 1 && text[1] != ':')
             return null;
 
+        if (text.Length > 2 && text[2] != '\\')
+            return null;
+
         return char.ToUpperInvariant(text[0]).ToString();
     }
 

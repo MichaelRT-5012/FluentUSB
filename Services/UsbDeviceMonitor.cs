@@ -173,10 +173,13 @@ public sealed class UsbDeviceMonitor : IDisposable
             {
                 case WM_DEVICECHANGE when lParam != IntPtr.Zero:
                     // lParam 指向的内存仅在消息处理期间有效，须当场解析，
-                    // 只把事件类型与盘符掩码投递到 UI 线程
-                    var volume = Marshal.PtrToStructure<DevBroadcastVolume>(lParam);
-                    if (volume.DeviceType == DBT_DEVTYP_VOLUME)
+                    // 只把事件类型与盘符掩码投递到 UI 线程。
+                    // 先校验公共头部的长度与类型，避免把其它设备广播结构按卷结构越界读取。
+                    var size = Marshal.ReadInt32(lParam);
+                    if (size >= Marshal.SizeOf<DevBroadcastVolume>()
+                        && Marshal.ReadInt32(lParam, 4) == DBT_DEVTYP_VOLUME)
                     {
+                        var volume = Marshal.PtrToStructure<DevBroadcastVolume>(lParam);
                         var deviceEvent = (int)wParam;
                         var unitMask = volume.UnitMask;
                         Dispatcher.UIThread.Post(() => OnVolumeEvent(deviceEvent, unitMask));

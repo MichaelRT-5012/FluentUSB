@@ -189,14 +189,15 @@ public partial class MainWindowViewModel : ObservableObject
         HasDrives = DriveList.Count > 0;
         OnPropertyChanged(nameof(StatusText));
 
-        // 有 U 盘时才轮询卷信息；全部移除后停掉，避免无谓唤醒磁盘
-        if (DriveList.Count > 0)
+        // 有真实 U 盘时才轮询卷信息；仅示例盘或全部移除后停掉，避免无谓唤醒磁盘
+        if (DriveList.Any(d => !d.Drive.IsDemo))
         {
             if (!_metadataTimer.IsEnabled)
                 _metadataTimer.Start();
         }
         else
         {
+            _idleRefreshTicks = 0;
             _metadataTimer.Stop();
         }
 

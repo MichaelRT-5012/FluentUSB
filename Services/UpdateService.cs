@@ -537,11 +537,21 @@ internal static class UpdateService
 
         if (parts.Length > 3
             && parts[3].Length == 4
-            && int.TryParse(parts[3], out var clock))
+            && int.TryParse(parts[3], out var clock)
+            && clock / 100 < 24
+            && clock % 100 < 60)
         {
             date = date.AddHours(clock / 100).AddMinutes(clock % 100);
         }
 
-        return new DateTimeOffset(date);
+        try
+        {
+            // nightly 标签中的时间由工作流按北京时间生成，不能按本机时区解析
+            return new DateTimeOffset(date, TimeSpan.FromHours(8));
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 }

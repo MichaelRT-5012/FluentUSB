@@ -67,11 +67,6 @@ public partial class FileExplorerViewModel : ObservableObject
     // 暂停/继续复制的闸门：Reset 时后台线程阻塞，Set 后继续
     private ManualResetEventSlim? _operationGate;
 
-    public FileExplorerViewModel(UsbDriveInfo drive)
-        : this(drive, isSystemLocation: false)
-    {
-    }
-
     public FileExplorerViewModel(UsbDriveInfo drive, bool isSystemLocation)
     {
         Drive = drive;
@@ -491,6 +486,13 @@ public partial class FileExplorerViewModel : ObservableObject
                 for (var i = start; i <= end; i++)
                     _displayEntries[i].IsSelected = true;
             }
+            else
+            {
+                // 锚点已不在当前可见列表（如分组被折叠）：退回普通单选
+                ClearSelection(resetAnchor: false);
+                entry.IsSelected = true;
+                _selectionAnchor = entry;
+            }
         }
         else if (ctrl)
         {
@@ -723,10 +725,12 @@ public partial class FileExplorerViewModel : ObservableObject
         });
 
         (int Succeeded, int Failed) result = default;
+        var movedSources = new List<string>();
 
         try
         {
-            result = await Task.Run(() => ExecutePaste(plans, targetDirectory, isCut, progress, token), token);
+            result = await Task.Run(() =>
+                ExecutePaste(plans, targetDirectory, isCut, progress, token, movedSources), token);
             Log.Info($"{(isCut ? "移动" : "复制")}完成：成功 {result.Succeeded} 项，失败 {result.Failed} 项 → {targetDirectory}");
         }
         catch (OperationCanceledException)
@@ -747,6 +751,10 @@ public partial class FileExplorerViewModel : ObservableObject
             IsOperationPaused = false;
             EndOperation();
         }
+
+        // 被移走的源路径已不存在，要从跨目录勾选集合里移除，避免「取消」按钮一直亮着
+        foreach (var source in movedSources)
+            _selectedPaths.Remove(source);
 
         if (isCut && !cancelled && clearClipboardWhenDone)
         {
@@ -909,18 +917,27 @@ public partial class FileExplorerViewModel : ObservableObject
             selected.Count == 1 ? selected[0].Name : $"已选择 {selected.Count} 个项目",
             canCancel: false, canPause: false);
 
+        var deleted = false;
         try
         {
             // SHFileOperation 要求 STA，放到独立的 STA 线程执行
             await Task.Run(() => RunSta(() => Recycle(paths)));
+            deleted = true;
         }
         catch (Exception ex)
         {
             Log.Error("删除到回收站失败", ex);
+            UserMessage?.Invoke("删除失败，部分项目可能正被占用或没有权限。");
         }
         finally
         {
             EndOperation();
+        }
+
+        if (deleted)
+        {
+            foreach (var path in paths)
+                _selectedPaths.Remove(path);
         }
 
         await LoadDirectoryAsync(FileListChangeKind.Navigation);
@@ -1022,7 +1039,7 @@ public partial class FileExplorerViewModel : ObservableObject
     }
 
     private (int Succeeded, int Failed) ExecutePaste(IReadOnlyList<PastePlan> plans, string targetDirectory, bool isCut,
-        IProgress<FileOperationProgress> progress, CancellationToken token)
+        IProgress<FileOperationProgress> progress, CancellationToken token, List<string> movedSources)
     {
         // 先统计总大小与文件数，用于进度百分比
         var sizes = new long[plans.Count];
@@ -1094,6 +1111,7 @@ public partial class FileExplorerViewModel : ObservableObject
                         doneBytes += sizes[i];
                         doneItems += items[i];
                         succeeded++;
+                        movedSources.Add(plan.Source);
                         reporter.Report($"正在移动 {name}", doneBytes, totalBytes, doneItems, totalItems,
                             force: true);
                         continue;
@@ -1122,6 +1140,8 @@ public partial class FileExplorerViewModel : ObservableObject
                         Directory.Delete(plan.Source, recursive: true);
                     else
                         File.Delete(plan.Source);
+
+                    movedSources.Add(plan.Source);
                 }
 
                 succeeded++;
@@ -1250,6 +1270,12 @@ public partial class FileExplorerViewModel : ObservableObject
         if (entry is null || newName.Length == 0 || string.Equals(newName, entry.Name, StringComparison.Ordinal))
             return;
 
+        if (!IsValidFileName(newName))
+        {
+            UserMessage?.Invoke("文件名包含无效字符，或不能以空格、句点结尾。");
+            return;
+        }
+
         try
         {
             var destination = Path.Combine(_currentPath, newName);
@@ -1258,12 +1284,25 @@ public partial class FileExplorerViewModel : ObservableObject
             else
                 File.Move(entry.Path, destination);
 
+            _selectedPaths.Remove(entry.Path);
             await LoadDirectoryAsync(FileListChangeKind.Navigation);
         }
         catch (Exception ex)
         {
             Log.Error($"重命名失败：{entry.Path}", ex);
+            UserMessage?.Invoke("重命名失败，目标名称可能已存在或没有权限。");
         }
+    }
+
+    private static bool IsValidFileName(string name)
+    {
+        if (name is "." or "..")
+            return false;
+
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return false;
+
+        return !name.EndsWith(' ') && !name.EndsWith('.');
     }
 
     [RelayCommand]
