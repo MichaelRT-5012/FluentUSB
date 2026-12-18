@@ -141,6 +141,8 @@ internal static class SettingsStore
 
         // 与设置页滑块的取值范围保持一致（2 ~ 30 秒）
         settings.PopupDurationSeconds = Math.Clamp(settings.PopupDurationSeconds, 2, 30);
+        // 自动播放成功提示的停留时长（1 ~ 10 秒）
+        settings.AutoPlayToastDurationSeconds = Math.Clamp(settings.AutoPlayToastDurationSeconds, 1, 10);
 
         if (string.IsNullOrWhiteSpace(settings.SystemLocationPath))
             settings.SystemLocationPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);

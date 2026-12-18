@@ -112,6 +112,8 @@ public partial class SettingsViewModel : ObservableObject
         _startWithWindows = StartupService.IsEnabled;
         _showMainWindowOnStartup = settings.ShowMainWindowOnStartup;
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
+        _autoPlayOnDriveArrival = settings.AutoPlayOnDriveArrival;
+        _autoPlayToastDurationSeconds = settings.AutoPlayToastDurationSeconds;
         _trayClickIndex = (int)settings.TrayClickAction;
         _surfaceOpacityPercent = Math.Round(settings.SurfaceOpacity * 100);
         _toastOpacityPercent = Math.Round(settings.ToastOpacity * 100);
@@ -152,6 +154,14 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>插入 U 盘时是否弹出提示卡片。</summary>
     [ObservableProperty]
     private bool _showToastOnArrival;
+
+    /// <summary>插入 U 盘时是否自动打开文件浏览器。</summary>
+    [ObservableProperty]
+    private bool _autoPlayOnDriveArrival;
+
+    /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
+    [ObservableProperty]
+    private double _autoPlayToastDurationSeconds;
 
     /// <summary>单击托盘图标行为：0 显示主窗口 / 1 打开托盘菜单 / 2 打开设置 / 3 无操作。</summary>
     [ObservableProperty]
@@ -248,6 +258,24 @@ public partial class SettingsViewModel : ObservableObject
 
         SettingsStore.Current.ShowToastOnDriveArrival = value;
         SettingsStore.NotifyToast();
+    }
+
+    partial void OnAutoPlayOnDriveArrivalChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.AutoPlayOnDriveArrival = value;
+        SettingsStore.NotifyGeneral();
+    }
+
+    partial void OnAutoPlayToastDurationSecondsChanged(double value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.AutoPlayToastDurationSeconds = Math.Clamp(value, 1, 10);
+        SettingsStore.NotifyBehavior();
     }
 
     partial void OnTrayClickIndexChanged(int value)
@@ -407,6 +435,8 @@ public partial class SettingsViewModel : ObservableObject
         SystemLocationPath = defaults.SystemLocationPath;
         SurfaceOpacityPercent = Math.Round(defaults.SurfaceOpacity * 100);
         ShowToastOnArrival = defaults.ShowToastOnDriveArrival;
+        AutoPlayOnDriveArrival = defaults.AutoPlayOnDriveArrival;
+        AutoPlayToastDurationSeconds = defaults.AutoPlayToastDurationSeconds;
         TrayClickIndex = (int)defaults.TrayClickAction;
         ToastStyleIndex = (int)defaults.ToastStyle;
         ToastOpacityPercent = Math.Round(defaults.ToastOpacity * 100);

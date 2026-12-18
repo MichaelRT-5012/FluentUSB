@@ -344,6 +344,21 @@
                                     </Grid>
                                 </Border>
 
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE768;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="自动播放 U 盘" Classes="RowLabel"/>
+                                            <TextBlock Text="插入后直接打开内容；失败时显示提示"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding AutoPlayOnDriveArrival, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
                                 <Border Classes="SectionDivider"/>
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
@@ -621,6 +636,24 @@
                                             <controls:ValueSlider Minimum="2" Maximum="30"
                                                                  Format="{}{0:0} 秒"
                                                                  Value="{Binding PopupDurationSeconds, Mode=TwoWay}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0"
+                                        IsEnabled="{Binding ShowToastOnArrival}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE768;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="自动播放提示时长" Classes="RowLabel"/>
+                                            <TextBlock Text="自动打开成功后的弹窗停留时间"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Width="200" VerticalAlignment="Center">
+                                            <controls:ValueSlider Minimum="1" Maximum="10"
+                                                                 Format="{}{0:0} 秒"
+                                                                 Value="{Binding AutoPlayToastDurationSeconds, Mode=TwoWay}"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>

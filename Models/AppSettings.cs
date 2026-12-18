@@ -99,6 +99,12 @@ public sealed class AppSettings
     /// <summary>插入 U 盘时是否弹出提示卡片。</summary>
     public bool ShowToastOnDriveArrival { get; set; } = true;
 
+    /// <summary>插入 U 盘时是否自动打开文件浏览器。</summary>
+    public bool AutoPlayOnDriveArrival { get; set; }
+
+    /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
+    public double AutoPlayToastDurationSeconds { get; set; } = 5;
+
     /// <summary>单击托盘图标时执行的操作（右键菜单不受影响）。</summary>
     public TrayClickAction TrayClickAction { get; set; } = TrayClickAction.ShowMainWindow;
 

@@ -285,19 +285,73 @@ public partial class App : Application
     {
         _mainViewModel.AddDrive(drive);
 
+        // 自动播放独立于插入弹窗开关：即使关闭了弹窗，也会自动打开 U 盘内容
+        var autoOpened = false;
+        if (SettingsStore.Current.AutoPlayOnDriveArrival)
+            autoOpened = TryAutoOpenExplorer(drive);
+
         // 用户关闭了插入提示：只更新主窗口列表
         if (!SettingsStore.Current.ShowToastOnDriveArrival)
+            return;
+
+        if (autoOpened)
+        {
+            // 文件浏览器先出，等它首帧渲染稳定后再延迟弹提示，避免两个窗口同时抢界面线程
+            DispatcherTimer.RunOnce(
+                () => ShowArrivalToast(drive, autoOpened: true),
+                TimeSpan.FromMilliseconds(200));
+        }
+        else
+        {
+            ShowArrivalToast(drive, autoOpened: false);
+        }
+    }
+
+    private void ShowArrivalToast(UsbDriveInfo drive, bool autoOpened)
+    {
+        // 延迟期间可能已关闭弹窗开关或拔出设备
+        if (!SettingsStore.Current.ShowToastOnDriveArrival)
+            return;
+
+        if (!_mainViewModel.DriveList.Any(
+                d => string.Equals(d.DriveLetter, drive.DriveLetter, StringComparison.OrdinalIgnoreCase)))
             return;
 
         // 同一盘符若已有提示窗（例如快速重插），先收起旧的
         foreach (var existing in _usbToasts.Where(t => t.DriveLetter == drive.DriveLetter).ToArray())
             RemoveToast(existing);
 
-        var toast = new UsbToastWindow(drive);
+        // 新提示插入到贴边槽位（索引 0），已有提示向远离停靠边的方向避让，形成插入式堆叠
+        var toast = new UsbToastWindow(drive, autoOpened: autoOpened);
         toast.Closed += OnToastClosed;
-        _usbToasts.Add(toast);
+        _usbToasts.Insert(0, toast);
         LayoutToasts();
         toast.Show();
+    }
+
+    /// <summary>
+    /// 自动播放：尝试打开该 U 盘的内建文件浏览器；
+    /// 根目录不可访问或窗口创建失败时返回 false，由插入弹窗兜底提示。
+    /// </summary>
+    private bool TryAutoOpenExplorer(UsbDriveInfo drive)
+    {
+        if (drive.IsDemo || !Directory.Exists(drive.RootPath))
+        {
+            Log.Warn($"自动播放未能打开 {drive.DriveLetter}：根目录不可访问");
+            return false;
+        }
+
+        try
+        {
+            OpenExplorer(drive);
+            Log.Info($"自动播放已打开 {drive.DriveLetter}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"自动播放打开 {drive.DriveLetter} 失败", ex);
+            return false;
+        }
     }
 
     // 卷标/文件系统变化：同步已打开的文件浏览器

@@ -21,30 +21,52 @@
         Cursor="Hand">
 
     <Window.Styles>
-        <!-- 入场/退场动画：淡入 + 上浮；鼠标悬停轻微放大 -->
+        <!-- 入场：卡片淡入；水平滑入由窗口位置动画完成，避免整卡缩放反复重绘阴影 -->
         <Style Selector="Border#RootCard">
             <Setter Property="Opacity" Value="0"/>
-            <Setter Property="RenderTransform" Value="translateY(24px)"/>
             <Setter Property="Transitions">
                 <Transitions>
                     <DoubleTransition Property="Opacity" Duration="00:00:00.2" Easing="CubicEaseOut"/>
-                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.3" Easing="CubicEaseOut"/>
                 </Transitions>
             </Setter>
         </Style>
         <Style Selector="Border#RootCard.Show">
             <Setter Property="Opacity" Value="1"/>
-            <Setter Property="RenderTransform" Value="translateY(0px)"/>
         </Style>
-        <Style Selector="Border#RootCard.Show:pointerover">
-            <Setter Property="RenderTransform" Value="translateY(0px) scale(1.015)"/>
+        <!-- 自动播放成功：勾选弹出 + 外圈脉冲 -->
+        <Style Selector="TextBlock#CheckGlyph">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+            <Setter Property="RenderTransform" Value="scale(0.25)"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="00:00:00.18" Easing="CubicEaseOut"/>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.42" Easing="BackEaseOut"/>
+                </Transitions>
+            </Setter>
         </Style>
-        <!-- 整窗式下窗口即卡片，位移会露出窗口空白，改为只做淡入；悬停也不再放大 -->
-        <Style Selector="Border#RootCard.Static">
-            <Setter Property="RenderTransform" Value="translateY(0px)"/>
+        <Style Selector="Border#RootCard.Success.Show TextBlock#CheckGlyph">
+            <Setter Property="Opacity" Value="1"/>
+            <Setter Property="RenderTransform" Value="scale(1)"/>
         </Style>
-        <Style Selector="Border#RootCard.Static:pointerover">
-            <Setter Property="RenderTransform" Value="translateY(0px)"/>
+        <Style Selector="Border#SuccessRing">
+            <Setter Property="Opacity" Value="0.55"/>
+            <Setter Property="RenderTransformOrigin" Value="50%,50%"/>
+            <Setter Property="RenderTransform" Value="scale(0.85)"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="00:00:00.52" Easing="CubicEaseOut"/>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.52" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border#RootCard.Success.Show Border#SuccessRing">
+            <Setter Property="Opacity" Value="0"/>
+            <Setter Property="RenderTransform" Value="scale(1.6)"/>
+        </Style>
+        <Style Selector="TextBlock#HintText.Success">
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            <Setter Property="FontWeight" Value="Medium"/>
         </Style>
         <!-- 关闭按钮：Win11 悬浮关闭按钮的观感，16px 图标 + 4px 圆角悬停底 -->
         <Style Selector="Button#CloseButton">
@@ -75,15 +97,27 @@
         <Grid>
             <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14">
 
-                <!-- U 盘图标 -->
-                <Border Width="40" Height="40" CornerRadius="6"
-                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"
-                        VerticalAlignment="Center">
-                    <TextBlock Text="&#xE88E;"
-                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                               FontSize="20" Foreground="#FFFFFFFF"
-                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                </Border>
+                <!-- U 盘图标（自动播放成功时换成勾选图标，并带一圈扩散脉冲） -->
+                <Grid Width="40" Height="40" VerticalAlignment="Center">
+                    <Border x:Name="SuccessRing" IsVisible="False"
+                            CornerRadius="8" BorderThickness="1.5"
+                            BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"
+                            Background="Transparent"
+                            IsHitTestVisible="False"/>
+                    <Border Width="40" Height="40" CornerRadius="6"
+                            Background="{DynamicResource SystemControlBackgroundAccentBrush}">
+                        <Grid>
+                            <TextBlock x:Name="UsbGlyph" Text="&#xE88E;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="20" Foreground="#FFFFFFFF"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="CheckGlyph" Text="&#xE73E;" IsVisible="False"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="20" Foreground="#FFFFFFFF"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+                </Grid>
 
                 <!-- 盘名 / 盘符 / 容量 -->
                 <StackPanel Grid.Column="1" Margin="14,0,8,0" Spacing="2" VerticalAlignment="Center">
@@ -105,23 +139,25 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                         <Run Text="{Binding SizeSummary}"/><Run Text=" | "/><Run Text="{Binding FormatText}"/>
                     </TextBlock>
-                    <TextBlock Text="点击打开 U 盘" FontSize="12"
+                    <TextBlock x:Name="HintText" Text="点击打开 U 盘" FontSize="12"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                 </StackPanel>
 
-                <TextBlock Grid.Column="2" Text="&#xE76C;"
+                <TextBlock x:Name="ChevronIcon" Grid.Column="2" Text="&#xE76C;"
                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
                            FontSize="14"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            VerticalAlignment="Center"/>
             </Grid>
 
-            <!-- 自动关闭倒计时条 -->
-            <ProgressBar x:Name="Countdown" Height="3" Minimum="0" Maximum="100" Value="100"
-                         VerticalAlignment="Bottom" Margin="1,0,1,1"
-                         Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"
-                         Background="Transparent" BorderThickness="0"
-                         IsHitTestVisible="False"/>
+            <!-- 自动关闭倒计时条：用缩放填充条代替 ProgressBar，避免每帧触发布局重排 -->
+            <Border x:Name="CountdownTrack" Height="3"
+                    VerticalAlignment="Bottom" Margin="1,0,1,1"
+                    Background="Transparent" IsHitTestVisible="False"
+                    ClipToBounds="True">
+                <Border x:Name="CountdownFill" CornerRadius="1.5"
+                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            </Border>
 
             <!-- 关闭按钮（不打开，仅关闭） -->
             <Button x:Name="CloseButton"
