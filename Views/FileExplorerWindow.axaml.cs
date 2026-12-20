@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
@@ -24,7 +25,7 @@ using FluentUSB.ViewModels;
 
 namespace FluentUSB.Views;
 
-/// <summary>内建文件浏览器窗口（M2）：列出 U 盘内容并支持按列排序。</summary>
+/// <summary>内建文件浏览器窗口：浏览 U 盘或系统位置，支持文件操作、拖放与批量复制。</summary>
 public partial class FileExplorerWindow : Window, IAppearanceHost
 {
     private enum ResizeTarget
@@ -107,6 +108,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     // 投放区展开后的高度（0 → 此值，把文件列表整体下推）
     private const double DropZoneExpandedHeight = 64;
+
+    // 取消区展开后的高度（比投放区矮一些，宽度相同）
+    private const double CancelZoneExpandedHeight = 42;
 
     // 「分组依据」二级菜单展开后的高度：5 行 × 34 + 上下留白
     private const double GroupByMenuHeight = 174;
@@ -238,6 +242,21 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             {
                 Property = Visual.OpacityProperty,
                 Duration = TimeSpan.FromMilliseconds(120),
+                Easing = new CubicEaseOut(),
+            },
+        };
+        CancelZoneBand.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Visual.OpacityProperty,
+                Duration = TimeSpan.FromMilliseconds(120),
+                Easing = new CubicEaseOut(),
+            },
+            new DoubleTransition
+            {
+                Property = Layoutable.HeightProperty,
+                Duration = TimeSpan.FromMilliseconds(180),
                 Easing = new CubicEaseOut(),
             },
         };
@@ -435,8 +454,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             _viewModel.SelectEntry(entry, ctrl: false, shift: false);
 
         var data = new DataTransfer();
+        var dragPaths = _viewModel.GetDragPaths(entry);
 
-        foreach (var path in _viewModel.GetDragPaths(entry))
+        foreach (var path in dragPaths)
         {
             try
             {
@@ -460,8 +480,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         // 触屏长按后手指早已按下，Windows 模拟的鼠标左键按下在按下瞬间就已发出；
         // Avalonia 12.2.1 的 DoDragDropAsync 对触屏会等待一个未来的 WM_LBUTTONDOWN 才启动 OLE 拖拽，
         // 此时永远等不到，导致松手直接取消。换成合成鼠标指针可让它直接启动原生 OLE 拖拽。
+        var isTouch = pressed.Pointer.Type == PointerType.Touch;
         var trigger = pressed;
-        if (pressed.Pointer.Type == PointerType.Touch)
+        if (isTouch)
         {
             trigger = new PointerPressedEventArgs(
                 this,
@@ -476,14 +497,153 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         // OLE 拖拽接管指针前释放本地捕获
         pressed.Pointer.Capture(null);
 
+        DragGhostWindow? ghost = null;
+        CancellationTokenSource? ghostCts = null;
+
         try
         {
+            // OLE 拖拽本身不提供拖拽预览；先显示跟随指针的卡片，避免拖出后手底下没有反馈
+            ghost = await ShowDragGhostAsync(entry, dragPaths, pressed, isTouch);
+            if (ghost is not null)
+                ghostCts = StartDragGhostFollow(ghost, isTouch);
+
             await DragDrop.DoDragDropAsync(trigger, data,
                 DragDropEffects.Copy | DragDropEffects.Move);
         }
         catch
         {
             // 拖拽被取消时忽略
+        }
+        finally
+        {
+            ghostCts?.Cancel();
+            ghostCts?.Dispose();
+            EndDragGhost(ghost);
+        }
+    }
+
+    // ---------- 拖出预览：跟随指针的卡片 ----------
+
+    /// <summary>创建并显示拖出预览卡片，等首帧渲染完成后再返回，避免 OLE 拖拽模态循环期间画不出来。</summary>
+    private async Task<DragGhostWindow?> ShowDragGhostAsync(
+        FileEntry entry, IReadOnlyList<string> paths, PointerPressedEventArgs pressed, bool isTouch)
+    {
+        try
+        {
+            var ghost = new DragGhostWindow();
+            ghost.Configure(entry.Name, entry.IconGlyph, entry.IsDirectory, paths.Count);
+
+            // 先用按下位置换算屏幕坐标预热位置，后续由后台线程按系统光标位置实时跟随
+            var start = this.PointToScreen(pressed.GetPosition(this));
+            ghost.Position = isTouch
+                ? new PixelPoint(start.X + 20, start.Y - 72)
+                : new PixelPoint(start.X + 14, start.Y + 18);
+
+            ghost.Show();
+
+            // 让布局与首帧渲染先跑完，再开始阻塞 UI 线程的 OLE 拖拽
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(24);
+
+            ApplyDragGhostStyles(ghost);
+            return ghost;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("显示拖出预览卡片失败", ex);
+            return null;
+        }
+    }
+
+    /// <summary>把卡片窗口设为穿透命中测试、不抢焦点且置顶。</summary>
+    private static void ApplyDragGhostStyles(DragGhostWindow ghost)
+    {
+        try
+        {
+            if (ghost.TryGetPlatformHandle() is not { } handle || handle.Handle == IntPtr.Zero)
+                return;
+
+            var hwnd = handle.Handle;
+            var exStyle = GetWindowLongPtr(hwnd, GwlExStyle).ToInt64();
+            exStyle |= WsExTransparent | WsExToolWindow | WsExNoActivate;
+            SetWindowLongPtr(hwnd, GwlExStyle, new IntPtr(exStyle));
+
+            SetWindowPos(hwnd, HwndTopmost, 0, 0, 0, 0,
+                SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow | SwpAsyncWindowPos);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("设置拖出预览窗口样式失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// OLE 拖拽会在 UI 线程跑模态循环，DispatcherTimer 不会触发；
+    /// 用后台线程轮询系统光标位置并通过 SetWindowPos 移动卡片窗口。
+    /// </summary>
+    private static CancellationTokenSource StartDragGhostFollow(DragGhostWindow ghost, bool isTouch)
+    {
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+
+        if (ghost.TryGetPlatformHandle() is not { } handle || handle.Handle == IntPtr.Zero)
+            return cts;
+
+        var hwnd = handle.Handle;
+        var scale = ghost.RenderScaling > 0 ? ghost.RenderScaling : 1;
+
+        // 触屏时卡片放在手指上方，避免被手指挡住；鼠标则放在指针右下方
+        var offsetX = (int)Math.Round((isTouch ? 20 : 14) * scale);
+        var offsetY = isTouch
+            ? -(int)Math.Round(ghost.Bounds.Height * scale + 14 * scale)
+            : (int)Math.Round(18 * scale);
+
+        var thread = new Thread(() =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    if (GetCursorPos(out var cursor))
+                    {
+                        SetWindowPos(hwnd, HwndTopmost,
+                            cursor.X + offsetX, cursor.Y + offsetY, 0, 0,
+                            SwpNoSize | SwpNoActivate | SwpAsyncWindowPos);
+                    }
+                }
+                catch
+                {
+                    // 拖拽结束时窗口可能已关闭，忽略移动失败
+                }
+
+                if (token.WaitHandle.WaitOne(8))
+                    break;
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "FluentUSB 拖出预览跟随",
+        };
+        thread.Start();
+
+        return cts;
+    }
+
+    private void EndDragGhost(DragGhostWindow? ghost)
+    {
+        if (ghost is null)
+            return;
+
+        try
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                ghost.Close();
+            else
+                Dispatcher.UIThread.Post(ghost.Close);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("关闭拖出预览卡片失败", ex);
         }
     }
 
@@ -604,16 +764,22 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     {
         _dragFilePaths = null;
         var paths = GetDragFilePaths(e);
-        var effects = ResolveDropEffects(paths);
+        var canDrop = paths.Count > 0 && _viewModel.CanAcceptDrop;
 
         Log.Info($"拖放进入：文件 {paths.Count} 个，可写入={_viewModel.CanAcceptDrop}");
-        e.DragEffects = effects;
 
-        if (effects == DragDropEffects.None)
+        if (!canDrop)
         {
+            e.DragEffects = DragDropEffects.None;
             HideDropAffordance();
             return;
         }
+
+        var position = e.GetPosition(this);
+        // 悬停在取消区时不接受投放，松开也不会复制/移动
+        e.DragEffects = IsOverCancelZone(position)
+            ? DragDropEffects.None
+            : DragDropEffects.Copy | DragDropEffects.Move;
 
         // 只在本次拖放头一次进入时抬升窗口，避免子元素切换时反复调用
         if (!_dropWindowRaised)
@@ -622,7 +788,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             BringToFront(activate: false);
         }
 
-        UpdateDropAffordance(e.GetPosition(this),
+        UpdateDropAffordance(position,
             e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 
@@ -630,14 +796,20 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private void OnDragOver(object? sender, DragEventArgs e)
     {
         var paths = GetDragFilePaths(e);
-        e.DragEffects = ResolveDropEffects(paths);
+        var canDrop = paths.Count > 0 && _viewModel.CanAcceptDrop;
 
-        if (e.DragEffects == DragDropEffects.None)
+        if (!canDrop)
         {
+            e.DragEffects = DragDropEffects.None;
             ClearDropHighlight();
             HideDropAffordance();
             return;
         }
+
+        var position = e.GetPosition(this);
+        e.DragEffects = IsOverCancelZone(position)
+            ? DragDropEffects.None
+            : DragDropEffects.Copy | DragDropEffects.Move;
 
         // 高频 DragOver 下限制落点提示的更新频率；落点判定在 OnDrop 里会重新计算
         var now = _dropAffordanceClock.Elapsed;
@@ -645,7 +817,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
 
         _lastDropAffordanceUpdate = now;
-        UpdateDropAffordance(e.GetPosition(this),
+        UpdateDropAffordance(position,
             e.KeyModifiers.HasFlag(KeyModifiers.Shift));
     }
 
@@ -665,9 +837,18 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private void OnDrop(object? sender, DragEventArgs e)
     {
         var paths = GetDragFilePaths(e);
+        var position = e.GetPosition(this);
+        var overCancel = IsOverCancelZone(position);
         _dragFilePaths = null;
         ClearDropHighlight();
         HideDropAffordance(immediate: true);
+
+        if (overCancel)
+        {
+            Log.Info("拖放取消：松手在取消区，不复制或移动文件");
+            e.DragEffects = DragDropEffects.None;
+            return;
+        }
 
         if (!_viewModel.CanAcceptDrop)
         {
@@ -683,7 +864,6 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
         }
 
-        var position = e.GetPosition(this);
         var (directory, _) = ResolveDropTargetFromClient(position);
         if (IsOverDropZone(position))
             directory = _viewModel.PathText;
@@ -702,12 +882,6 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         _ = SafeDropAsync(paths, directory, move);
     }
-
-    /// <summary>当前拖放允许的效果：不可写入或没有文件时一律拒绝。</summary>
-    private DragDropEffects ResolveDropEffects(List<string> paths) =>
-        paths.Count > 0 && _viewModel.CanAcceptDrop
-            ? DragDropEffects.Copy | DragDropEffects.Move
-            : DragDropEffects.None;
 
     /// <summary>取出拖放中的本地文件路径（一次拖放只解析一次）。</summary>
     private List<string> GetDragFilePaths(DragEventArgs e)
@@ -808,11 +982,17 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     {
         EnsureDropAffordanceVisible();
 
-        var overZone = IsOverDropZone(position);
+        var overCancel = IsOverCancelZone(position);
+        var overZone = !overCancel && IsOverDropZone(position);
         var (directory, row) = ResolveDropTargetFromClient(position);
 
         // 投放区优先级最高：整条区域都落在当前目录，不受下方文件夹行影响
-        if (overZone)
+        if (overCancel)
+        {
+            directory = null;
+            row = null;
+        }
+        else if (overZone)
         {
             directory = _viewModel.PathText;
             row = null;
@@ -823,7 +1003,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         var action = move ? "移动" : "复制";
 
         DropZoneBand.Classes.Set("active", overZone);
-        DropZoneHighlight.IsVisible = !overZone && directory is not null;
+        CancelZoneSurface.Classes.Set("active", overCancel);
+        DropZoneHighlight.IsVisible = !overCancel && !overZone && directory is not null;
         SetDropHighlightRow(row);
 
         DropZoneTitle.Text = overZone
@@ -831,7 +1012,11 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             : $"拖动到此处以{action}到「{currentName}」中";
         DropZoneSubtitle.Text = _viewModel.PathText;
 
-        DropFingerText.Text = $"{action}到「{targetName}」";
+        CancelZoneTitle.Text = overCancel
+            ? "松开以取消本次操作"
+            : "拖动到此处松开以取消";
+        DropFingerHint.Classes.Set("cancel", overCancel);
+        DropFingerText.Text = overCancel ? "松开以取消" : $"{action}到「{targetName}」";
         MoveDropFingerHint(position);
     }
 
@@ -843,6 +1028,16 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             && p.X >= 0 && p.Y >= 0
             && p.X <= DropZoneBand.Bounds.Width
             && p.Y <= DropZoneBand.Bounds.Height;
+    }
+
+    /// <summary>指针是否位于投放区下方的取消区内。</summary>
+    private bool IsOverCancelZone(Point position)
+    {
+        var point = this.TranslatePoint(position, CancelZoneSurface);
+        return point is { } p
+            && p.X >= 0 && p.Y >= 0
+            && p.X <= CancelZoneSurface.Bounds.Width
+            && p.Y <= CancelZoneSurface.Bounds.Height;
     }
 
     private void EnsureDropAffordanceVisible()
@@ -858,7 +1053,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         // 先把高度展开、透明度归零，再在布局完成后淡入：
         // 投放区从上方撑开，文件列表被整体下推，半透明底色下面不会压住任何内容
         DropZoneBand.Height = DropZoneExpandedHeight;
+        CancelZoneBand.Height = CancelZoneExpandedHeight;
         DropZoneBand.Opacity = 0;
+        CancelZoneBand.Opacity = 0;
         DropFingerHint.Opacity = 0;
 
         // 先让元素完成一次布局再改透明度，淡入才能稳定触发
@@ -868,6 +1065,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
                 return;
 
             DropZoneBand.Opacity = 1;
+            CancelZoneBand.Opacity = 1;
             DropFingerHint.Opacity = 1;
         }, DispatcherPriority.Render);
     }
@@ -878,13 +1076,17 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _dropFeedbackHideTimer = null;
         DropZoneHighlight.IsVisible = false;
         DropZoneBand.Classes.Set("active", false);
+        CancelZoneSurface.Classes.Set("active", false);
+        DropFingerHint.Classes.Set("cancel", false);
 
         if (immediate)
         {
             _dropAffordanceVisible = false;
             _dropWindowRaised = false;
             DropZoneBand.Height = 0;
+            CancelZoneBand.Height = 0;
             DropZoneBand.Opacity = 0;
+            CancelZoneBand.Opacity = 0;
             DropFingerHint.Opacity = 0;
             return;
         }
@@ -897,7 +1099,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             _dropAffordanceVisible = false;
             _dropWindowRaised = false;
             DropZoneBand.Height = 0;
+            CancelZoneBand.Height = 0;
             DropZoneBand.Opacity = 0;
+            CancelZoneBand.Opacity = 0;
             DropFingerHint.Opacity = 0;
         };
         _dropFeedbackHideTimer = timer;
@@ -942,8 +1146,48 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoActivate = 0x0010;
+    private const uint SwpShowWindow = 0x0040;
+    private const uint SwpAsyncWindowPos = 0x4000;
+
+    private const int GwlExStyle = -20;
+    private const int WsExTransparent = 0x00000020;
+    private const int WsExToolWindow = 0x00000080;
+    private const int WsExNoActivate = 0x08000000;
 
     private static readonly IntPtr HwndTop = IntPtr.Zero;
+    private static readonly IntPtr HwndTopmost = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong32(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr64(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong32(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern IntPtr SetWindowLongPtr64(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    private static IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex) =>
+        IntPtr.Size == 8
+            ? GetWindowLongPtr64(hWnd, nIndex)
+            : new IntPtr(GetWindowLong32(hWnd, nIndex));
+
+    private static IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong) =>
+        IntPtr.Size == 8
+            ? SetWindowLongPtr64(hWnd, nIndex, dwNewLong)
+            : new IntPtr(SetWindowLong32(hWnd, nIndex, dwNewLong.ToInt32()));
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);

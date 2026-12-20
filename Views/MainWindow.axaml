@@ -24,8 +24,8 @@
 
     <!--
         与设置窗口共用 ClassIsland 的视觉语言：
-        列表项按 SettingsExpander 的规格做成 4px 圆角卡片（1px 描边 + 16 内边距），
-        图标 20px 一列，标题 14，说明 12，操作区靠右对齐。
+        列表项按 SettingsExpander 的语言做成 4px 圆角卡片（1px 描边 + 紧凑内边距），
+        图标在左、文字左对齐，标题 14，说明 12，操作区靠右对齐。
     -->
     <Window.Styles>
         <!-- 文件列表卡片：Win11 的卡片规格与 ClassIsland 设置行一致 -->

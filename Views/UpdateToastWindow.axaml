@@ -85,12 +85,14 @@
                            VerticalAlignment="Center"/>
             </Grid>
 
-            <!-- 自动关闭倒计时条 -->
-            <ProgressBar x:Name="Countdown" Height="3" Minimum="0" Maximum="100" Value="100"
-                         VerticalAlignment="Bottom" Margin="1,0,1,1"
-                         Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"
-                         Background="Transparent" BorderThickness="0"
-                         IsHitTestVisible="False"/>
+            <!-- 自动关闭倒计时条：用缩放填充条代替 ProgressBar，避免每帧触发布局重排 -->
+            <Border x:Name="CountdownTrack" Height="3"
+                    VerticalAlignment="Bottom" Margin="1,0,1,1"
+                    Background="Transparent" IsHitTestVisible="False"
+                    ClipToBounds="True">
+                <Border x:Name="CountdownFill" CornerRadius="1.5"
+                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            </Border>
 
             <Button x:Name="CloseButton"
                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,4,0"

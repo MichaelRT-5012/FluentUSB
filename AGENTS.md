@@ -1,22 +1,24 @@
 # FluentUSB 项目交接说明
 
-> 更新日期：2026-12-13　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
+> 更新日期：2026-12-20　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
 
 ---
 
 ## 1. 项目目标
 
-FluentUSB 是一个**常驻托盘的 U 盘助手**，只做 Windows 桌面端，核心链路很短：
+FluentUSB 是一个**常驻托盘的 U 盘助手**，只做 Windows 桌面端，核心链路如下：
 
 1. 后台监听 U 盘插拔（不轮询、不卡界面）；
-2. 插入后自动弹出提示卡片，点击可在资源管理器打开；
-3. 主窗口展示当前已连接的 U 盘；
-4. 托盘菜单 + 主窗口齿轮都能进入设置；
-5. 所有外观设置（背景材质、不透明度、主题、弹窗样式）即时生效并持久化。
+2. 插入后自动弹出提示卡片，点击进入内建文件浏览器（可配置自动播放直接打开）；
+3. 主窗口展示当前已连接的 U 盘，支持打开系统位置与安全弹出；
+4. 内建文件浏览器支持排序/分组/常用文件操作、与资源管理器互通的剪贴板和拖放、批量复制；
+5. 托盘菜单 + 主窗口齿轮都能进入设置，托盘 U 盘图标提供自绘设备浮层（打开 / 弹出）；
+6. 支持开机自启、首次启动 OOBE 引导、安全弹出后发送系统原生 Toast；
+7. 所有外观设置（背景材质、不透明度、主题、弹窗样式）即时生效并持久化。
 
 **视觉目标**：WinUI 3 / Windows 11 的观感，外观语言以 ClassIsland 2.1.0.1 为参照（连体设置卡片、NavigationView 侧栏、DodgerBlue 强调色、错峰入场动画）。
 
-**明确的非目标（目前没做）**：文件浏览 / 安全扫描 / 安全弹出设备 / 自动备份 / 跨平台。
+**明确的非目标（目前没做）**：病毒扫描 / 自动备份 / 跨平台 / 本地化。
 
 ---
 
@@ -39,28 +41,43 @@ Controls/
   ComboPopupMotion.cs      ComboBox 下拉浮层动画（逐帧透明度+缩放）
   ValueSlider.axaml       带数值显示的滑块
 Models/
-  AppSettings.cs           可持久化设置（背景、主题、弹窗）
+  AppSettings.cs           可持久化设置（外观、弹窗、启动、托盘、更新等）
   UsbDriveInfo.cs          U 盘信息记录
+  FileEntry.cs             文件浏览器展示行与分组模型
+  UpdateInfo.cs            更新频道、Release/资产/检查结果、当前构建信息
 Services/
   UsbDeviceMonitor.cs      隐藏窗口 + WM_DEVICECHANGE 监听插拔
   UsbDriveProbe.cs         盘符探测、USB 总线识别、容量信息
+  UsbEjectService.cs       锁定卷、卸载卷并移除设备节点（安全弹出）
   BackdropService.cs       材质能力检测 + 窗口背景应用
   BackdropNative.cs        DWM/Mica/Acrylic 的 P/Invoke
   SettingsStore.cs         设置加载/保存/变更事件
+  StartupService.cs        开机自启（当前用户 Run 注册表项）
+  SystemThemeWatcher.cs    轮询系统任务栏明暗，切换托盘 U 盘图标颜色
+  SystemToast.cs           安全弹出后发送系统原生 Toast
+  TrayPopupDismisser.cs    点击浮层外部时关闭 U 盘托盘浮层
+  DemoDriveCatalog.cs      调试用示例 U 盘（内置虚拟目录）
+  FileClipboard.cs         应用内文件剪贴板
   InstanceBridge.cs        命名管道：第二个实例通知已有实例
   UpdateService.cs         GitHub Releases 检查、频道识别、版本比较、资产选择
   UpdateDeploymentService.cs 更新包下载（多段并行）、校验、自替换部署与启动清理
   Log.cs                   文件日志
 ViewModels/
-  MainWindowViewModel.cs   已连接 U 盘列表、空状态、状态文案
-  SettingsViewModel.cs     外观/弹窗设置、背景展开状态、重置
+  MainWindowViewModel.cs   已连接 U 盘列表、空状态、状态文案、示例盘入口
+  FileExplorerViewModel.cs 文件浏览、选择、排序/分组、剪贴板、复制移动与拖放
+  SettingsViewModel.cs     外观/弹窗/通用设置、背景展开状态、重置
+  OobeViewModel.cs         初次启动引导（四步向导）
   UpdateViewModel.cs       更新页状态、频道选项、下载安装与版本彩蛋
   UsbDriveViewModel.cs     单个 U 盘的展示数据
 Views/
-  MainWindow.axaml         主窗口（列表 / 空状态 / 设置入口）
-  SettingsWindow.axaml     设置窗口（导航 + 外观页 + 更新页 + 关于页）
-  UsbToastWindow.axaml     插入提示弹窗（卡片式 / 整窗式）
+  MainWindow.axaml         主窗口（列表 / 空状态 / 系统位置 / 设置入口）
+  SettingsWindow.axaml     设置窗口（导航 + 外观 / 通用 / 更新 / 关于）
+  FileExplorerWindow.axaml 内建文件浏览器
+  UsbToastWindow.axaml     插入提示弹窗（卡片式 / 整窗式 / 自动播放成功态）
   UpdateToastWindow.axaml  启动自动检查到新版本时的提示浮窗
+  OobeWindow.axaml         初次启动引导窗口
+  UsbTrayWindow.axaml      U 盘托盘图标的自绘浮层（打开 / 弹出）
+  MessageWindow.axaml      通用说明弹窗
   InstanceConflictWindow.axaml  重复启动提示窗（重启/显示主窗口/打开设置/取消）
 Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应用分发）
 ```
@@ -70,12 +87,15 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 - **单实例**：`Program.cs` 用命名互斥；第二个实例通过命名管道（`InstanceBridge`）通知已有实例，由它弹出「已在运行」窗口（重新启动 / 显示主窗口 / 打开设置 / 取消），随后自身退出，任何情况下都只有一个实例。
 - **重启**：新进程带 `--relaunch <pid>`，先等旧进程退出再接管互斥体，避免出现短暂双开。
 - **窗口生命周期**：`ShutdownMode = OnExplicitShutdown`；关闭主窗口/设置窗只是隐藏或销毁，只有托盘「退出」才结束进程。
-- **启动参数**：`--show` 打开主窗口，`--settings` 打开设置窗口，`--relaunch <pid>` 内部用于重启（排障/自动化用）。
+- **启动参数**：`--show` 打开主窗口，`--settings` 打开设置窗口，`--oobe` 打开初次引导，`--demo` 注入示例 U 盘，`--relaunch <pid>` 内部用于重启（排障/自动化用）。
 - **U 盘识别**：除 `DriveType.Removable` 外，还通过存储总线类型识别 USB 固态/硬盘盒（历史坑：只看 Removable 会漏设备）。
 - **插拔监听**：独立 STA 线程 + 隐藏顶层窗口接收 `WM_DEVICECHANGE`；插入后在后台轮询等待挂载完成，再回到 UI 线程发事件。
-- **背景材质**：`BackdropService` 启动时探测系统能力（Solid / Transparent / Blur / Acrylic10 / Acrylic11 / Mica / Mica Alt），不支持的选项在设置页自动禁用并显示原因；所有窗口通过 `App.AppearanceWindows()` 统一刷新。
-- **弹窗**：`UsbToastWindow` 支持「卡片式」与「整窗式」两种绘制方式；整窗式窗口 344×92、卡片式 360×108（可见卡片同为 344×92）；多个弹窗用 `SetSlot` 堆叠，悬停暂停倒计时。
-- **设置页**：「背景效果」默认收起，点击标题行展开；行内说明保持一句话；关于页应用卡片连点 5 次显示构建时间。
+- **背景材质**：`BackdropService` 启动时探测系统能力（Solid / Transparent / Blur / Acrylic10 / Acrylic11 / Mica / Mica Alt），不支持的选项在设置页自动禁用并显示原因；常规窗口通过 `App.AppearanceWindows()` 统一刷新，`UsbTrayWindow` 与 `MessageWindow` 直接使用主题资源。
+- **弹窗**：`UsbToastWindow` 支持「卡片式」与「整窗式」两种绘制方式；整窗式窗口 344×92、卡片式 360×108（可见卡片同为 344×92）；独立配置弹窗背景、浓度、停靠角落与停留时长（默认右下角 8 秒，可调 2–30 秒）；多个弹窗用 `SetSlot` 从贴边槽位插入式堆叠，悬停暂停倒计时；入场从左侧滑入，倒计时为 20fps 缩放填充条，并尊重 Windows「显示动画」开关；自动播放成功时切换为「已自动打开」状态并使用独立时长。
+- **内建文件浏览器**：双击 U 盘或点击主窗口/托盘进入；支持按列排序、拖列宽、按名称/时间/类型/大小分组折叠、虚拟化加载、新建/重命名/删除（回收站）/粘贴、与资源管理器互通的剪贴板和拖放、批量复制到桌面/系统位置/U 盘；示例盘（`--demo` 或主窗口连点 5 次）用于调试。
+- **安全弹出与托盘浮层**：U 盘托盘图标仅在有设备时出现，点击弹出每台设备一张卡片，底部为「打开 / 弹出」；弹出成功后移除设备节点并发送系统原生 Toast，同时收起对应提示窗与文件窗口。
+- **启动与引导**：`StartupService` 管理开机自启；首次启动（无设置文件且无参数）自动弹出 OOBE 四步引导；设置「通用」或 `--oobe` 可重新运行引导；可配置启动时是否显示主窗口、主窗口打开位置、插入时是否显示提示、自动播放 U 盘与托盘单击行为。
+- **设置页**：「背景效果」默认收起，点击标题行展开；行内说明保持一句话；通用页含开机自启、启动行为、主窗口打开位置、自动播放、重新运行引导、托盘单击行为；关于页应用卡片连点 5 次显示构建时间。
 
 ---
 
@@ -105,9 +125,9 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
   - 页面标题 28px，内容边距 12/18；
   - 设置行按 SettingsExpander 规格；「背景效果」「弹窗背景」改成**一张卡片内含标题行 + 分隔线 + 多条整行可点选项**的展开式结构；
   - 入场动画 + 分类切换重新播放；导航指示条弹簧滑行。
-- **主窗口**（`Views/MainWindow.axaml`）：强调色应用图标、标题/副标题/状态、卡片化 U 盘列表、圆角空状态。
-- **关于页**：应用信息、文件位置、开源与致谢（含 HarmonyOS Sans 版权与许可声明）。
-- **动画**：`Controls/IntroAnimation.cs`（入场）、`ComboPopupMotion`（下拉）、切页淡出。
+- **主窗口**（`Views/MainWindow.axaml`）：强调色应用图标、标题/副标题/状态、卡片化 U 盘列表（盘符、容量、安全弹出）、圆角空状态，以及打开系统位置和设置按钮。
+- **关于页**：应用信息、运行系统、构建时间（应用卡片连点 5 次显示）、文件位置（设置/日志目录可直接打开）、开源与致谢（含 HarmonyOS Sans 版权与许可声明）。
+- **动画**：`Controls/IntroAnimation.cs`（入场）、`ComboPopupMotion`（下拉）、切页淡出；另有 OOBE 分步动画、文件浏览器列表/分组/拖放动画、插入弹窗滑入与托盘浮层淡入。
 
 ### 3.3 期间修掉的坑
 
@@ -133,7 +153,7 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 1. **管理员权限会锁 `bin` 目录**：调试一律用普通权限启动，否则构建无法覆盖产物。
 2. **动画必须静默降级**：所有 `Transitions` / 控件查找都包 `try/catch`；未注册动画器的属性直接补间会导致 UI 线程崩溃。
 3. **入场动画必须先复位再挂过渡**：`IntroAnimation` 复位子项前会把 `Transitions` 置空；切页动画必须同步复位，用 `Dispatcher.Post` 晚一帧会先闪现完整内容。
-4. **新增窗口要接入外观广播**：在 `App.AppearanceWindows()` 里返回（`InstanceConflictWindow` 已接入），否则主题/背景切换不会作用到它。
+4. **新增窗口要按需接入外观广播**：使用 `BackdropService` 的窗口需实现 `IAppearanceHost` 并在 `App.AppearanceWindows()` 里返回（`InstanceConflictWindow` 等已接入），否则主题/背景切换不会作用到它；`UsbTrayWindow` 与 `MessageWindow` 目前直接使用主题资源，未接入该机制。
 5. **设置页导航指示条**依赖 `NavLayer` 与按钮的实际位置（`TranslatePoint`），改布局后要重新验证对齐。
 6. **字体体积**：两个字重约 15.7 MB；如需发布瘦身可做子集化，但注意保留中文常用字。
 7. **参考源码**只用于查阅，已排除编译和版本管理，不要提交进仓库。
@@ -144,20 +164,18 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 
 ### P0（优先）
 
-1. **主窗口继续向 ClassIsland 靠拢**：状态胶囊、容量进度条（需在 `UsbDriveInfo` 暴露已用/总容量并在 VM 增加属性）、列表卡片化/分组。
+1. **主窗口容量展示**：`UsbDriveInfo` 已有 `TotalSize/FreeSpace`，`UsbDriveViewModel` 也已有 `UsagePercent/UsageText`（托盘浮层已使用），可在主窗口列表补上容量进度条。
 2. **Windows 10 实机验证**：Mica/亚克力 11 应自动禁用并有说明；核对 1024×768、125%/150% 缩放下不裁切（`FitToScreen`）；确认整窗式弹窗在 Win10 无系统圆角时的观感。
-3. **插入弹窗外观同步**：目前仍是旧版卡片样式（只调整过尺寸），建议按设置卡片语言重做。
-4. **回归验证切页动画**：快速来回切换「外观/关于」时，确认不再闪现、旧页不会被延迟任务误隐藏、指示条无残留。
+3. **回归验证切页动画**：快速来回切换「外观/关于」时，确认不再闪现、旧页不会被延迟任务误隐藏、指示条无残留。
 
 ### P1
 
-5. **字体子集化**，减小安装包。
-6. **设置项扩展**：开机自启、弹窗时长范围、托盘图标行为。
-7. **新控件无障碍**：背景效果标题行、关于页应用卡片、目录「打开」按钮的键盘操作与 `AutomationProperties`。
+4. **字体子集化**，减小安装包。
+5. **新控件无障碍**：背景效果标题行、关于页应用卡片、目录「打开」按钮的键盘操作与 `AutomationProperties`。
 
 ### P2
 
-8. 多屏/高 DPI 下弹窗位置复验；本地化。
+6. 多屏/高 DPI 下弹窗位置复验；本地化。
 
 ---
 
@@ -279,6 +297,9 @@ Stop-Process -Name FluentUSB -Force
 更新页依赖**资产命名与 release 结构**，发布时任何一项不符都会导致无法自动更新：
 
 1. **产物形态**：每个架构一个自包含单文件 exe（与 nightly 一致），必须带内置字体与运行时，用户无需安装 .NET。
+   - 可选：额外提供框架依赖单文件 exe，命名 `FluentUSB-<tag>-<arch>-framework-dependent.exe`（`<arch>` 为 x64 / x86 / arm64），目标机需自行安装 .NET 11 桌面运行时。
+   - 框架依赖包名刻意不带 `win-`：`FindCurrentAsset` 先按 `-<rid>.exe` 精确匹配、再按名称包含 RID 兜底，这样自动更新永远只会拉自包含包。
+   - 打这类包同样要加 `-p:IncludeNativeLibrariesForSelfExtract=true`，否则 SkiaSharp / HarfBuzz / ANGLE 的原生 dll 会散落在 exe 外面。
 2. **资产命名**：`FluentUSB-<tag>-<rid>.exe`，其中 `<rid>` 只能是 `win-x64` / `win-x86` / `win-arm64`。
    - 更新端按 `EndsWith("-<当前进程 RID>.exe")` 精确挑选，其次兼容名称中包含 RID 的 exe。
    - 三个架构必须传到**同一个 release**；缺少当前架构资产时页面提示“该版本没有适用于 win-xxx 的安装包”。

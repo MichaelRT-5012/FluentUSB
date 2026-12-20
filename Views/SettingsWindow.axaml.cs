@@ -17,7 +17,7 @@ using FluentUSB.ViewModels;
 
 namespace FluentUSB.Views;
 
-/// <summary>外观与弹窗设置窗口（从托盘菜单或主窗口齿轮按钮打开）。</summary>
+/// <summary>应用设置窗口（外观 / 通用 / 更新 / 关于，从托盘菜单、主窗口齿轮或更新提示打开）。</summary>
 public partial class SettingsWindow : Window, IAppearanceHost
 {
     private bool _fitted;

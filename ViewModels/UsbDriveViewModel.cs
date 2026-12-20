@@ -62,7 +62,7 @@ public partial class UsbDriveViewModel : ObservableObject
         ? UsageText
         : $"{Drive.DriveFormat} | {UsageText}";
 
-    /// <summary>打开 U 盘：M2 起进入内建文件浏览器，不再跳转系统资源管理器。</summary>
+    /// <summary>打开 U 盘：进入内建文件浏览器，不再跳转系统资源管理器。</summary>
     [RelayCommand]
     private void OpenDrive()
     {

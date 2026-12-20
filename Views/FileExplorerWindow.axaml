@@ -18,7 +18,7 @@
         TextOptions.TextRenderingMode="Antialias">
 
     <!--
-        内建文件浏览器（M2）：工具栏 + 可点击排序的表头 + 文件列表。
+        内建文件浏览器：导航/命令栏 + 可点击排序的表头 + 虚拟化文件列表。
         视觉语言与主窗口/设置页一致：卡片圆角、Win11 文字层级、强调色 DodgerBlue。
     -->
     <Window.Styles>
@@ -297,6 +297,27 @@
         </Style>
         <Style Selector="Border.DropZoneBand.active">
             <Setter Property="Background" Value="#261E90FF"/>
+        </Style>
+
+        <!-- 拖入文件：投放区下方的取消区（松开不复制/移动任何文件） -->
+        <Style Selector="Border.CancelZoneSurface">
+            <Setter Property="Background" Value="#14E81123"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="00:00:00.12"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.CancelZoneSurface.active">
+            <Setter Property="Background" Value="#36E81123"/>
+        </Style>
+
+        <!-- 跟随指针的小提示：悬停在取消区时变为红色 -->
+        <Style Selector="Border#DropFingerHint">
+            <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+        </Style>
+        <Style Selector="Border#DropFingerHint.cancel">
+            <Setter Property="Background" Value="#C42B1C"/>
         </Style>
 
         <!-- 文件行 -->
@@ -963,34 +984,65 @@
                 </Grid>
             </Border>
 
-            <!-- 拖入文件：从上方展开的「当前目录」投放区，展开时把文件列表整体下推 -->
-            <Border x:Name="DropZoneBand" Grid.Row="4" Classes="DropZoneBand"
-                    IsHitTestVisible="False" Opacity="0" Height="0" ClipToBounds="True"
-                    HorizontalAlignment="Stretch" VerticalAlignment="Top"
-                    Margin="16,0,16,0" CornerRadius="8" Padding="16,0">
-                <Grid>
-                    <Rectangle Stroke="{DynamicResource SystemControlBackgroundAccentBrush}"
-                               StrokeThickness="1.5" StrokeDashArray="4,3"
-                               RadiusX="8" RadiusY="8"/>
-                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                        <Grid Width="36" Height="36" VerticalAlignment="Center">
-                            <Border CornerRadius="18" Background="#261E90FF"/>
-                            <TextBlock Text="&#xE8C8;"
-                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                       FontSize="16" HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"/>
-                        </Grid>
-                        <StackPanel Spacing="2" VerticalAlignment="Center">
-                            <TextBlock x:Name="DropZoneTitle" Text="拖动到此处以复制到文件夹中"
-                                       FontSize="14" FontWeight="SemiBold"/>
-                            <TextBlock x:Name="DropZoneSubtitle" Text=""
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <!-- 拖入文件：从上方展开的「当前目录」投放区 + 其下方的取消区，展开时把文件列表整体下推 -->
+            <StackPanel Grid.Row="4">
+                <Border x:Name="DropZoneBand" Classes="DropZoneBand"
+                        IsHitTestVisible="False" Opacity="0" Height="0" ClipToBounds="True"
+                        HorizontalAlignment="Stretch" VerticalAlignment="Top"
+                        Margin="16,0,16,0" CornerRadius="8">
+                    <Grid>
+                        <Rectangle Stroke="{DynamicResource SystemControlBackgroundAccentBrush}"
+                                   StrokeThickness="1.5" StrokeDashArray="4,3"
+                                   RadiusX="8" RadiusY="8"/>
+                        <StackPanel Orientation="Horizontal" Spacing="12" Margin="14,0"
+                                    VerticalAlignment="Center">
+                            <Grid Width="36" Height="36" VerticalAlignment="Center">
+                                <Border CornerRadius="18" Background="#261E90FF"/>
+                                <TextBlock Text="&#xE8C8;"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                           FontSize="16" HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+                            </Grid>
+                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                <TextBlock x:Name="DropZoneTitle" Text="拖动到此处以复制到文件夹中"
+                                           FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="DropZoneSubtitle" Text=""
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
                         </StackPanel>
-                    </StackPanel>
-                </Grid>
-            </Border>
+                    </Grid>
+                </Border>
+
+                <!-- 取消区：比投放区矮一些、同宽、红色，松开后不复制/移动任何文件 -->
+                <Border x:Name="CancelZoneBand"
+                        IsHitTestVisible="False" Opacity="0" Height="0" ClipToBounds="True"
+                        HorizontalAlignment="Stretch" VerticalAlignment="Top">
+                    <Border x:Name="CancelZoneSurface" Classes="CancelZoneSurface"
+                            Margin="16,4,16,0" CornerRadius="8">
+                        <Grid>
+                            <Rectangle Stroke="#CCE81123"
+                                       StrokeThickness="1.5" StrokeDashArray="4,3"
+                                       RadiusX="8" RadiusY="8"/>
+                            <StackPanel Orientation="Horizontal" Spacing="10"
+                                        Margin="14,0" VerticalAlignment="Center">
+                                <Grid Width="26" Height="26" VerticalAlignment="Center">
+                                    <Border CornerRadius="13" Background="#26E81123"/>
+                                    <TextBlock Text="&#xE711;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="12" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Foreground="#D13438"/>
+                                </Grid>
+                                <TextBlock x:Name="CancelZoneTitle" Text="拖动到此处松开以取消"
+                                           FontSize="13" VerticalAlignment="Center"
+                                           Foreground="#D13438"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Border>
+            </StackPanel>
 
             <!-- 文件列表 / 空状态 -->
             <Grid Grid.Row="5" Margin="16,6,16,12" PointerPressed="OnListBackgroundPressed">
@@ -1132,7 +1184,6 @@
             <Canvas x:Name="DropFingerLayer" Grid.RowSpan="6" Panel.ZIndex="6"
                     IsHitTestVisible="False">
                 <Border x:Name="DropFingerHint" Opacity="0"
-                        Background="{DynamicResource SystemControlBackgroundAccentBrush}"
                         CornerRadius="4" Padding="8,4" BoxShadow="0 6 16 -4 #66000000">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Text="&#xE8C8;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"

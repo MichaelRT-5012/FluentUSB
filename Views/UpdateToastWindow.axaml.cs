@@ -22,6 +22,7 @@ public partial class UpdateToastWindow : Window, IAppearanceHost
 {
     private readonly TimeSpan _duration;
     private readonly DispatcherTimer _countdownTimer;
+    private readonly ScaleTransform _countdownTransform;
     private readonly Stopwatch _clock = new();
     private TimeSpan _remaining;
     private TimeSpan _lastTick;
@@ -52,8 +53,14 @@ public partial class UpdateToastWindow : Window, IAppearanceHost
 
         _duration = TimeSpan.FromSeconds(Math.Max(4, SettingsStore.Current.PopupDurationSeconds));
         _remaining = _duration;
-        // 约 25fps 刷新倒计时条，与插入提示窗保持一致
-        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+
+        // 倒计时填充条用缩放变换，不触发布局重排（与插入提示窗一致）
+        _countdownTransform = new ScaleTransform(1, 1);
+        CountdownFill.RenderTransform = _countdownTransform;
+        CountdownFill.RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative);
+
+        // 约 20fps 刷新倒计时条，与插入提示窗保持一致
+        _countdownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _countdownTimer.Tick += OnCountdownTick;
 
         Opened += OnWindowOpened;
@@ -135,7 +142,10 @@ public partial class UpdateToastWindow : Window, IAppearanceHost
             return;
 
         _remaining -= elapsed;
-        Countdown.Value = Math.Max(0, _remaining.TotalMilliseconds / _duration.TotalMilliseconds * 100);
+        var ratio = _duration.TotalMilliseconds <= 0
+            ? 0
+            : Math.Clamp(_remaining.TotalMilliseconds / _duration.TotalMilliseconds, 0, 1);
+        _countdownTransform.ScaleX = ratio;
 
         if (_remaining <= TimeSpan.Zero)
             Dismiss();

@@ -265,7 +265,7 @@ public partial class App : Application
         toast.Show();
     }
 
-    /// <summary>启动 U 盘插拔监听（M1：插入弹窗提示，点击一键打开）。</summary>
+    /// <summary>启动 U 盘插拔监听。</summary>
     private void StartUsbMonitor()    {
         try
         {
@@ -843,7 +843,7 @@ public partial class App : Application
         window.Activate();
     }
 
-    /// <summary>打开初次引导窗口（全新安装自动弹出，托盘菜单与 --oobe 也可重新打开）。</summary>
+    /// <summary>打开初次引导窗口（全新安装自动弹出；设置「通用」或 --oobe 可重新打开）。</summary>
     internal void OpenOobe()
     {
         if (_oobeWindow is not null)

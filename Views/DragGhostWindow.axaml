@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FluentUSB.Views.DragGhostWindow"
+        Title="拖动预览"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual"
+        WindowDecorations="None"
+        CanResize="False"
+        CanMinimize="False"
+        CanMaximize="False"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        Focusable="False"
+        IsHitTestVisible="False"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent"
+        TextOptions.TextRenderingMode="Antialias">
+
+    <Window.Styles>
+        <Style Selector="TextBlock.DragGhostGlyph">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="TextBlock.DragGhostGlyph.folder">
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+        </Style>
+    </Window.Styles>
+
+    <!-- 拖出文件时跟随指针的预览卡片：四周留白给投影，整体略透明，贴近系统拖拽残影的观感 -->
+    <Border Margin="14" Opacity="0.94"
+            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1" CornerRadius="8" Padding="10,8"
+            BoxShadow="0 8 20 -4 #55000000">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Width="32" Height="32" CornerRadius="6"
+                    Background="#1F1E90FF" VerticalAlignment="Center">
+                <TextBlock x:Name="GlyphText" Classes="DragGhostGlyph"/>
+            </Border>
+            <StackPanel Spacing="1" VerticalAlignment="Center">
+                <TextBlock x:Name="NameText" FontSize="13" MaxWidth="220"
+                           TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="CountText" FontSize="11" MaxWidth="220"
+                           IsVisible="False" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

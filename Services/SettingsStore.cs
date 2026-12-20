@@ -9,7 +9,7 @@ namespace FluentUSB.Services;
 
 /// <summary>
 /// 设置的加载、保存与变更通知。
-/// 变更分三类：外观（背景/主题，需要重设原生窗口效果）、底色浓度、弹窗行为。
+/// 变更分四类：外观（背景/主题，需要重设原生窗口效果）、底色浓度、弹窗位置/时长、插入弹窗外观。
 /// 写入带 400ms 防抖，避免拖动滑块时频繁写盘。
 /// </summary>
 internal static class SettingsStore

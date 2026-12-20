@@ -16,7 +16,7 @@ using FluentUSB.ViewModels;
 
 namespace FluentUSB.Views;
 
-/// <summary>初次启动引导窗口（OOBE）：四步向导，可在托盘菜单或 --oobe 参数重新打开。</summary>
+/// <summary>初次启动引导窗口（OOBE）：四步向导，可在设置「通用」或 --oobe 参数重新打开。</summary>
 public partial class OobeWindow : Window, IAppearanceHost
 {
     private static readonly TimeSpan InDuration = TimeSpan.FromMilliseconds(280);
