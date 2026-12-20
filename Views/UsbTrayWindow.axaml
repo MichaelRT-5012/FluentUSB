@@ -63,6 +63,46 @@
             <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
         </Style>
+
+        <!-- 顶部快捷入口：与文件浏览器菜单行一致的悬停反馈 -->
+        <Style Selector="Button.TrayMenuRow">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="00:00:00.167"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.TrayMenuRow:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
+        </Style>
+        <Style Selector="Button.TrayMenuRow:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.TrayMenuIcon">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+            <Setter Property="Width" Value="20"/>
+        </Style>
+        <Style Selector="TextBlock.TrayMenuChevron">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
     </Window.Styles>
 
     <!-- 外层留白给阴影，避免被窗口边界裁掉 -->
@@ -71,16 +111,27 @@
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             BoxShadow="0 12 32 -8 #66000000">
-        <Grid RowDefinitions="Auto,Auto" Margin="14,12,14,12">
+        <Grid RowDefinitions="Auto,Auto,Auto" Margin="14,12,14,12">
+
+            <!-- 顶部快捷入口：打开设置中指定的系统文件夹（与主窗口「打开系统位置」效果相同） -->
+            <Button Classes="TrayMenuRow" Click="OnOpenSystemFolderClick"
+                    ToolTip.Tip="打开设置中指定的系统文件夹">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Text="&#xE8B7;" Classes="TrayMenuIcon"/>
+                    <TextBlock Grid.Column="1" Text="打开系统文件夹" FontSize="13"
+                               Margin="8,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="&#xE76C;" Classes="TrayMenuChevron"/>
+                </Grid>
+            </Button>
 
             <!-- 标题：U 盘 + 连接状态 -->
-            <Grid ColumnDefinitions="*,Auto">
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
                 <TextBlock Text="U 盘" Classes="BodyStrong" VerticalAlignment="Center"/>
                 <TextBlock Grid.Column="1" Text="{Binding StatusText}" Classes="Caption"
                            Margin="12,0,0,0" VerticalAlignment="Center"/>
             </Grid>
 
-            <ScrollViewer Grid.Row="1" MaxHeight="380" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer Grid.Row="2" MaxHeight="380" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">
                 <ItemsControl ItemsSource="{Binding DriveList}">
                     <ItemsControl.ItemTemplate>

@@ -81,6 +81,14 @@ public partial class UsbTrayWindow : Window
         Position = new PixelPoint(x, y);
     }
 
+    private void OnOpenSystemFolderClick(object? sender, RoutedEventArgs e)
+    {
+        Close();
+
+        if (Application.Current is App app)
+            app.OpenSystemLocation();
+    }
+
     private void OnOpenDriveClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: UsbDriveViewModel drive })
