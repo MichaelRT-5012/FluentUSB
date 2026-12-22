@@ -286,6 +286,15 @@
             <Setter Property="BoxShadow" Value="0 12 32 -8 #66000000"/>
         </Style>
 
+        <!-- 重名冲突逐项选择：压缩单选按钮高度与字号，三列选项能放进一行 -->
+        <Style Selector="RadioButton.ConflictChoice">
+            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+        </Style>
+
         <!-- 拖入文件：顶部「当前目录」投放区（松手始终落到当前目录） -->
         <Style Selector="Border.DropZoneBand">
             <Setter Property="Background" Value="#0D1E90FF"/>
@@ -1177,6 +1186,80 @@
                                     Command="{Binding ConfirmRenameCommand}"/>
                         </StackPanel>
                     </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 重名冲突处理浮层 -->
+            <Grid Grid.RowSpan="6" Panel.ZIndex="30" IsVisible="{Binding IsConflictPromptVisible}"
+                  Background="#66000000">
+                <Border Classes="DialogCard" Width="520"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding ConflictPromptTitle}" FontSize="18" FontWeight="SemiBold"/>
+                            <TextBlock Text="目标位置已存在同名项目，请选择处理方式。" FontSize="12"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <!-- 快速选择：对全部重名项目生效 -->
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,14,0,0">
+                            <Button Content="全部替换" MinWidth="100"
+                                    Command="{Binding ReplaceAllConflictsCommand}"/>
+                            <Button Content="全部跳过" MinWidth="100"
+                                    Command="{Binding SkipAllConflictsCommand}"/>
+                            <Button Content="全部并存" MinWidth="100"
+                                    Command="{Binding KeepBothAllConflictsCommand}"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="2" Text="或逐个决定每个文件：" FontSize="12" Margin="0,14,0,6"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                        <Border Grid.Row="3" CornerRadius="4" Padding="8,2"
+                                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1">
+                            <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding ConflictItems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="vm:FileConflictItem"
+                                                      x:DataType="vm:FileConflictItem">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="2,4">
+                                                <TextBlock Text="{Binding IconGlyph}" Classes="ItemIcon"
+                                                           Classes.folder="{Binding IsDirectory}"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding DisplayPath}"
+                                                           Margin="10,0,8,0" FontSize="13"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           ToolTip.Tip="{Binding DisplayPath}"/>
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal"
+                                                            Spacing="2" VerticalAlignment="Center">
+                                                    <RadioButton Classes="ConflictChoice" Content="替换"
+                                                                 IsChecked="{Binding IsReplace, Mode=TwoWay}"/>
+                                                    <RadioButton Classes="ConflictChoice" Content="跳过"
+                                                                 IsChecked="{Binding IsSkip, Mode=TwoWay}"/>
+                                                    <RadioButton Classes="ConflictChoice" Content="并存"
+                                                                 IsChecked="{Binding IsKeepBoth, Mode=TwoWay}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+
+                        <Grid Grid.Row="4" ColumnDefinitions="*,Auto" Margin="0,14,0,0">
+                            <CheckBox Content="对剩余项都这样" VerticalAlignment="Center"
+                                      IsChecked="{Binding ApplyChoiceToRemaining, Mode=TwoWay}"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                <Button Content="取消" MinWidth="80"
+                                        Command="{Binding CancelConflictsCommand}"/>
+                                <Button Content="确定" MinWidth="80" IsDefault="True"
+                                        Command="{Binding ConfirmConflictsCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
                 </Border>
             </Grid>
 

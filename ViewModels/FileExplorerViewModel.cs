@@ -635,7 +635,7 @@ public partial class FileExplorerViewModel : ObservableObject
     /// <summary>把当前目录中勾选的项目复制到指定目录（系统位置 / 桌面 / U 盘）。</summary>
     public Task<bool> CopySelectionToAsync(string targetDirectory)
     {
-        if (IsOperationInProgress || string.IsNullOrWhiteSpace(targetDirectory))
+        if (IsOperationInProgress || IsConflictPromptVisible || string.IsNullOrWhiteSpace(targetDirectory))
             return Task.FromResult(false);
 
         var sources = SelectedEntries.Select(e => e.Path).ToList();
@@ -653,11 +653,14 @@ public partial class FileExplorerViewModel : ObservableObject
 
     public bool IsDemoDrive => Drive.IsDemo;
 
-    public bool CanAcceptDrop => IsRealDrive && !IsOperationInProgress;
+    public bool CanAcceptDrop => IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible;
 
     private async Task<bool> RunTransferAsync(IReadOnlyList<string> sources, string targetDirectory,
         bool isCut, bool clearClipboardWhenDone)
     {
+        if (IsOperationInProgress || IsConflictPromptVisible)
+            return false;
+
         var plans = new List<PastePlan>();
 
         foreach (var source in sources)
@@ -705,10 +708,11 @@ public partial class FileExplorerViewModel : ObservableObject
         _operationGate = new ManualResetEventSlim(true);
         var token = _operationCts.Token;
         var cancelled = false;
+        var resolved = true;
 
         Log.Info($"开始{(isCut ? "移动" : "复制")} {plans.Count} 项 → {targetDirectory}");
 
-        BeginOperation(isCut ? "正在移动" : "正在复制", "正在准备…", canCancel: true, canPause: true);
+        BeginOperation(isCut ? "正在移动" : "正在复制", "正在检查重名项目…", canCancel: true, canPause: false);
 
         var progress = new Progress<FileOperationProgress>(value =>
         {
@@ -725,13 +729,33 @@ public partial class FileExplorerViewModel : ObservableObject
         });
 
         (int Succeeded, int Failed) result = default;
-        var movedSources = new List<string>();
 
         try
         {
-            result = await Task.Run(() =>
-                ExecutePaste(plans, targetDirectory, isCut, progress, token, movedSources), token);
-            Log.Info($"{(isCut ? "移动" : "复制")}完成：成功 {result.Succeeded} 项，失败 {result.Failed} 项 → {targetDirectory}");
+            var plan = await Task.Run(() => BuildTransferPlan(plans, targetDirectory, token), token);
+
+            if (plan.Conflicts.Count > 0)
+            {
+                // 先收起进度浮层，让用户处理重名冲突；处理完再恢复进度浮层执行
+                EndOperation();
+                var choices = await PromptConflictsAsync(plan.Conflicts);
+                if (choices is null)
+                {
+                    cancelled = true;
+                    resolved = false;
+                }
+                else
+                {
+                    plan.Choices = choices;
+                }
+            }
+
+            if (resolved)
+            {
+                BeginOperation(isCut ? "正在移动" : "正在复制", "正在准备…", canCancel: true, canPause: true);
+                result = await Task.Run(() => ExecuteTransferPlan(plan, isCut, progress, token), token);
+                Log.Info($"{(isCut ? "移动" : "复制")}完成：成功 {result.Succeeded} 项，失败 {result.Failed} 项 → {targetDirectory}");
+            }
         }
         catch (OperationCanceledException)
         {
@@ -752,15 +776,29 @@ public partial class FileExplorerViewModel : ObservableObject
             EndOperation();
         }
 
+        if (!resolved)
+            return false;
+
         // 被移走的源路径已不存在，要从跨目录勾选集合里移除，避免「取消」按钮一直亮着
-        foreach (var source in movedSources)
-            _selectedPaths.Remove(source);
+        if (isCut)
+        {
+            foreach (var plan in plans)
+            {
+                if (!File.Exists(plan.Source) && !Directory.Exists(plan.Source))
+                    _selectedPaths.Remove(plan.Source);
+            }
+        }
 
         if (isCut && !cancelled && clearClipboardWhenDone)
         {
-            _clipboardPaths.Clear();
-            _clipboardIsCut = false;
-            FileClipboard.Clear();
+            // 只有全部源都移走才清空剪贴板；有跳过或失败时保留，方便用户重新粘贴
+            var allMoved = plans.All(p => !File.Exists(p.Source) && !Directory.Exists(p.Source));
+            if (allMoved)
+            {
+                _clipboardPaths.Clear();
+                _clipboardIsCut = false;
+                FileClipboard.Clear();
+            }
         }
 
         await LoadDirectoryAsync(FileListChangeKind.Navigation);
@@ -1038,129 +1076,6 @@ public partial class FileExplorerViewModel : ObservableObject
         private const long PerItemOverheadBytes = 256 * 1024;
     }
 
-    private (int Succeeded, int Failed) ExecutePaste(IReadOnlyList<PastePlan> plans, string targetDirectory, bool isCut,
-        IProgress<FileOperationProgress> progress, CancellationToken token, List<string> movedSources)
-    {
-        // 先统计总大小与文件数，用于进度百分比
-        var sizes = new long[plans.Count];
-        var items = new int[plans.Count];
-        long totalBytes = 0;
-        var totalItems = 0;
-
-        for (var i = 0; i < plans.Count; i++)
-        {
-            WaitIfPaused(token);
-            var plan = plans[i];
-
-            // 单个目录无法访问（权限、坏道）时只跳过统计，
-            // 真正复制时会按条目失败计数，不能让整批任务直接中断。
-            try
-            {
-                if (plan.IsDirectory)
-                {
-                    CountDirectory(plan.Source, ref sizes[i], ref items[i], token);
-                }
-                else
-                {
-                    items[i] = 1;
-                    try { sizes[i] = new FileInfo(plan.Source).Length; } catch { sizes[i] = 0; }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Log.Error($"统计项目大小失败，将继续尝试：{plan.Source}", ex);
-            }
-
-            totalBytes += sizes[i];
-            totalItems += items[i];
-        }
-
-        var reporter = new OperationReporter(progress);
-        // 整个传输共用一个读写缓冲区：大量小文件时避免每个文件都分配 1MB 大对象
-        var buffer = new byte[1024 * 1024];
-        long doneBytes = 0;
-        var doneItems = 0;
-        var succeeded = 0;
-        var failed = 0;
-        reporter.Report("准备完成", 0, totalBytes, 0, totalItems, force: true);
-
-        for (var i = 0; i < plans.Count; i++)
-        {
-            WaitIfPaused(token);
-            var plan = plans[i];
-            var name = Path.GetFileName(plan.Source.TrimEnd(Path.DirectorySeparatorChar));
-
-            try
-            {
-                var destination = UniqueDestination(targetDirectory, name, plan.IsDirectory);
-                var deleteSource = isCut;
-
-                if (isCut)
-                {
-                    try
-                    {
-                        if (plan.IsDirectory)
-                            Directory.Move(plan.Source, destination);
-                        else
-                            File.Move(plan.Source, destination);
-
-                        doneBytes += sizes[i];
-                        doneItems += items[i];
-                        succeeded++;
-                        movedSources.Add(plan.Source);
-                        reporter.Report($"正在移动 {name}", doneBytes, totalBytes, doneItems, totalItems,
-                            force: true);
-                        continue;
-                    }
-                    catch (IOException) when (!token.IsCancellationRequested)
-                    {
-                        // 跨卷等情况退化为复制后删除
-                        deleteSource = true;
-                    }
-                }
-
-                if (plan.IsDirectory)
-                {
-                    CopyDirectoryWithProgress(plan.Source, destination, ref doneBytes, ref doneItems,
-                        totalBytes, totalItems, reporter, buffer, token);
-                }
-                else
-                {
-                    CopyFileWithProgress(plan.Source, destination, ref doneBytes, ref doneItems,
-                        totalBytes, totalItems, reporter, buffer, token);
-                }
-
-                if (deleteSource)
-                {
-                    if (plan.IsDirectory)
-                        Directory.Delete(plan.Source, recursive: true);
-                    else
-                        File.Delete(plan.Source);
-
-                    movedSources.Add(plan.Source);
-                }
-
-                succeeded++;
-                Log.Info($"已{(isCut ? "移动" : "复制")}：{plan.Source} → {destination}");
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                Log.Error($"粘贴失败：{plan.Source}", ex);
-            }
-        }
-
-        return (succeeded, failed);
-    }
-
     private void CopyFileWithProgress(string source, string destination,
         ref long doneBytes, ref int doneItems, long totalBytes, int totalItems,
         OperationReporter reporter, byte[] buffer, CancellationToken token)
@@ -1354,15 +1269,15 @@ public partial class FileExplorerViewModel : ObservableObject
         ? "勾选项目后可批量复制"
         : $"已勾选 {CurrentSelectionCount} 项";
 
-    private bool CanModify() => IsRealDrive && !IsOperationInProgress;
+    private bool CanModify() => IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible;
 
     private bool CanCopyOrCut() =>
-        IsRealDrive && !IsOperationInProgress && _entries.Any(e => e.IsSelected);
+        IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible && _entries.Any(e => e.IsSelected);
 
-    private bool CanPaste() => IsRealDrive && !IsOperationInProgress;
+    private bool CanPaste() => IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible;
 
     private bool CanRename() =>
-        IsRealDrive && !IsOperationInProgress && _entries.Count(e => e.IsSelected) == 1;
+        IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible && _entries.Count(e => e.IsSelected) == 1;
 
     private void RaiseCommandStates()
     {
