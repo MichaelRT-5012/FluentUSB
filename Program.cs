@@ -1,7 +1,10 @@
 using Avalonia;
+using FluentUSB.Models;
 using FluentUSB.Services;
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace FluentUSB;
@@ -19,6 +22,39 @@ sealed class Program
     {
         // 由「重新启动」拉起的新进程：先等旧实例完全退出，避免出现短暂双开
         WaitForPreviousInstance(args);
+
+        // 已启用 UIA 置顶并准备好 Program Files 里的已签名副本时，
+        // 从便携路径启动也自动转启 UIA 副本，保证始终带着 UIA 令牌运行。
+        SettingsStore.Load();
+        if (!args.Any(arg => arg.Equals("--uia", StringComparison.OrdinalIgnoreCase))
+            && SettingsStore.Current.ToastWindowLevel == ToastWindowLevel.UIAccess
+            && UiaAccessService.InstalledCopyExists
+            && !UiaAccessService.IsCurrentInstalledCopy)
+        {
+            try
+            {
+                var currentTime = File.GetLastWriteTimeUtc(Environment.ProcessPath!);
+                var installedTime = File.GetLastWriteTimeUtc(UiaAccessService.InstalledExePath);
+                if (installedTime >= currentTime)
+                {
+                    var argumentLine = string.Join(" ", args.Select(arg =>
+                        arg.Contains(' ') ? $"\"{arg}\"" : arg));
+                    if (UiaAccessService.StartInstalledCopy(argumentLine))
+                    {
+                        Log.Info("已启用 UIA 置顶，转启 Program Files 中的 UIA 副本");
+                        return;
+                    }
+                }
+                else
+                {
+                    Log.Warn("便携版比已安装的 UIA 副本更新，本次仍从便携路径启动；可在设置中重新准备 UIA 版本");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"转启 UIA 副本失败：{ex.Message}");
+            }
+        }
 
         using var instanceMutex = new Mutex(true, InstanceMutexName, out var isFirstInstance);
         if (!isFirstInstance)

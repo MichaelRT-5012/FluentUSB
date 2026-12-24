@@ -22,6 +22,7 @@ public partial class UpdateToastWindow : Window, IAppearanceHost
 {
     private readonly TimeSpan _duration;
     private readonly DispatcherTimer _countdownTimer;
+    private readonly ToastZOrderKeeper _zOrderKeeper;
     private readonly ScaleTransform _countdownTransform;
     private readonly Stopwatch _clock = new();
     private TimeSpan _remaining;
@@ -44,6 +45,8 @@ public partial class UpdateToastWindow : Window, IAppearanceHost
     public UpdateToastWindow(ReleaseInfo release)
     {
         InitializeComponent();
+
+        _zOrderKeeper = new ToastZOrderKeeper(this);
 
         // 卡片底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);

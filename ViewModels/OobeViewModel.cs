@@ -2,6 +2,7 @@ using System;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentUSB.Models;
 using FluentUSB.Services;
@@ -55,12 +56,15 @@ public sealed partial class OobeStepDot : ObservableObject
 /// </summary>
 public partial class OobeViewModel : ObservableObject
 {
-    private const int LastStep = 3;
+    private const int LastStep = 4;
 
     private bool _synchronizing;
 
     /// <summary>开启翻页笔提示时请求弹窗录入设备基线（由窗口提供模态对话框）。</summary>
     public Func<Task<bool>>? BaselineRequested;
+
+    /// <summary>选择 UIA 置顶时请求显示管理员引导窗（由窗口提供模态对话框）。</summary>
+    public Func<Task<bool>>? UiaGuideRequested;
 
     public OobeViewModel()
     {
@@ -73,6 +77,8 @@ public partial class OobeViewModel : ObservableObject
         _themeIndex = (int)settings.Theme;
         _toastStyleIndex = (int)settings.ToastStyle;
         _popupPositionIndex = (int)settings.PopupPosition;
+        _windowLevelIndex = (int)settings.ToastWindowLevel;
+        _topmostRefreshIndex = (int)settings.TopmostRefreshMode;
 
         BuildBackdropOptions(settings.Backdrop);
 
@@ -87,7 +93,7 @@ public partial class OobeViewModel : ObservableObject
 
     public ObservableCollection<OobeStepDot> StepDots { get; } = [];
 
-    /// <summary>当前步骤：0 欢迎 / 1 启动 / 2 外观 / 3 插入弹窗。</summary>
+    /// <summary>当前步骤：0 欢迎 / 1 启动 / 2 外观 / 3 悬浮窗层级 / 4 插入弹窗。</summary>
     [ObservableProperty]
     private int _stepIndex;
 
@@ -116,6 +122,22 @@ public partial class OobeViewModel : ObservableObject
     [ObservableProperty]
     private int _popupPositionIndex;
 
+    /// <summary>提示弹窗层级：0 普通窗口 / 1 普通置顶 / 2 UIA 置顶。</summary>
+    [ObservableProperty]
+    private int _windowLevelIndex;
+
+    /// <summary>置顶保持：0 层级变化 / 1 前台变化 / 2 每200ms / 3 每50ms / 4 关闭。</summary>
+    [ObservableProperty]
+    private int _topmostRefreshIndex;
+
+    public bool IsTopmostRefreshEnabled => WindowLevelIndex != (int)ToastWindowLevel.NormalWindow;
+
+    public bool UiaStatusVisible => WindowLevelIndex == (int)ToastWindowLevel.UIAccess;
+
+    public string UiaStatusText => ToastZOrderKeeper.HasUIAccessToken
+        ? "当前状态：已获得 UIA 令牌"
+        : "当前状态：未获得 UIA 令牌（将回退普通置顶）";
+
     public bool IsLastStep => StepIndex >= LastStep;
 
     /// <summary>欢迎页只有中间的圆形箭头按钮，不显示底部导航。</summary>
@@ -128,6 +150,7 @@ public partial class OobeViewModel : ObservableObject
         0 => "欢迎使用 FluentUSB",
         1 => "启动设置",
         2 => "外观与主题",
+        3 => "悬浮窗层级",
         _ => "插入弹窗",
     };
 
@@ -136,6 +159,7 @@ public partial class OobeViewModel : ObservableObject
         0 => "几个简单设置，之后随时可以在设置中修改",
         1 => "决定 FluentUSB 如何随系统启动",
         2 => "选择喜欢的窗口观感",
+        3 => "决定提示弹窗的显示层级与保持方式",
         _ => "设置插入 U 盘与翻页笔时的提示方式",
     };
 
@@ -294,5 +318,61 @@ public partial class OobeViewModel : ObservableObject
 
         SettingsStore.Current.PopupPosition = (PopupCorner)value;
         SettingsStore.NotifyBehavior();
+    }
+
+    partial void OnWindowLevelIndexChanged(int value)
+    {
+        if (_synchronizing || !Enum.IsDefined(typeof(ToastWindowLevel), value))
+            return;
+
+        var level = (ToastWindowLevel)value;
+        if (level == ToastWindowLevel.UIAccess
+            && !ToastZOrderKeeper.HasUIAccessToken
+            && !SettingsStore.Current.UiaAdminPrompted)
+        {
+            _ = ConfirmUiaAsync();
+            return;
+        }
+
+        ApplyWindowLevel(level);
+    }
+
+    private async Task ConfirmUiaAsync()
+    {
+        var confirmed = UiaGuideRequested is not null && await UiaGuideRequested();
+        if (!confirmed)
+        {
+            _synchronizing = true;
+            WindowLevelIndex = (int)SettingsStore.Current.ToastWindowLevel;
+            _synchronizing = false;
+            return;
+        }
+
+        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
+        SettingsStore.Current.UiaAdminPrompted = true;
+        SettingsStore.NotifyZOrder();
+        OnPropertyChanged(nameof(IsTopmostRefreshEnabled));
+        OnPropertyChanged(nameof(UiaStatusVisible));
+        OnPropertyChanged(nameof(UiaStatusText));
+
+        (Application.Current as App)?.RestartApplicationElevated();
+    }
+
+    private void ApplyWindowLevel(ToastWindowLevel level)
+    {
+        SettingsStore.Current.ToastWindowLevel = level;
+        SettingsStore.NotifyZOrder();
+        OnPropertyChanged(nameof(IsTopmostRefreshEnabled));
+        OnPropertyChanged(nameof(UiaStatusVisible));
+        OnPropertyChanged(nameof(UiaStatusText));
+    }
+
+    partial void OnTopmostRefreshIndexChanged(int value)
+    {
+        if (_synchronizing || !Enum.IsDefined(typeof(TopmostRefreshMode), value))
+            return;
+
+        SettingsStore.Current.TopmostRefreshMode = (TopmostRefreshMode)value;
+        SettingsStore.NotifyZOrder();
     }
 }

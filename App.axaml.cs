@@ -55,6 +55,11 @@ public partial class App : Application
     {
         // 设置必须在创建任何窗口前加载（背景、主题、弹窗行为都依赖它）
         SettingsStore.Load();
+
+        // 运行的是 Program Files 里的 UIA 副本时，同步开机自启指向它，避免以后又从旧便携路径启动
+        if (UiaAccessService.IsCurrentInstalledCopy && StartupService.IsEnabled)
+            StartupService.SetEnabled(true);
+
         BackdropService.EnsureSupportedSettings();
         ApplyTheme();
 
@@ -614,6 +619,37 @@ public partial class App : Application
         }
 
         Log.Info("用户选择重新启动程序");
+        _usbMonitor?.Dispose();
+
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            if (_mainWindow is not null)
+                _mainWindow.AllowRealClose = true;
+            desktop.Shutdown();
+        }
+    }
+
+    /// <summary>
+    /// 首次开启 UIA 置顶时执行一次管理员准备：复制到 Program Files、写入 uiAccess 清单、
+    /// 生成本机自签名证书并签名，然后以普通权限重启到已签名的 UIA 副本；之后不再要求管理员权限。
+    /// </summary>
+    internal async void RestartApplicationElevated()
+    {
+        var prepared = await UiaAccessService.PrepareAsync();
+        if (!prepared)
+        {
+            ShowInfo("未能完成 UIA 准备", "已取消管理员授权或准备失败，UIA 置顶将回退为普通置顶。可以稍后在设置中重新选择 UIA 置顶再试。");
+            return;
+        }
+
+        if (!UiaAccessService.StartInstalledCopy($"--relaunch {Environment.ProcessId} --uia"))
+        {
+            ShowInfo("未能启动 UIA 版本", "UIA 版本已准备好，但启动失败，当前仍使用普通置顶。");
+            return;
+        }
+
+        SettingsStore.SaveNow();
+        Log.Info("UIA 版本准备完成，重启到已签名的 UIA 副本");
         _usbMonitor?.Dispose();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)

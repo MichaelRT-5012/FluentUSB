@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentUSB.Models;
@@ -71,6 +72,9 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>开启翻页笔提示或重新录入基线时请求弹窗（由设置窗口提供模态对话框）。</summary>
     public Func<Task<bool>>? BaselineRequested;
 
+    /// <summary>选择 UIA 置顶时请求显示管理员引导窗（由设置窗口提供模态对话框）。</summary>
+    public Func<Task<bool>>? UiaGuideRequested;
+
     public SettingsViewModel()
     {
         var settings = SettingsStore.Current;
@@ -128,6 +132,8 @@ public partial class SettingsViewModel : ObservableObject
         _themeIndex = (int)settings.Theme;
         _popupPositionIndex = (int)settings.PopupPosition;
         _popupDurationSeconds = settings.PopupDurationSeconds;
+        _windowLevelIndex = (int)settings.ToastWindowLevel;
+        _topmostRefreshIndex = (int)settings.TopmostRefreshMode;
 
         SyncSelection(settings.Backdrop);
         SyncToastSelection(settings.ToastBackdrop);
@@ -190,6 +196,25 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>翻页笔提示弹窗的停留时长（秒）。</summary>
     [ObservableProperty]
     private double _presenterToastDurationSeconds;
+
+    /// <summary>提示弹窗层级：0 普通窗口 / 1 普通置顶 / 2 UIA 置顶。</summary>
+    [ObservableProperty]
+    private int _windowLevelIndex;
+
+    /// <summary>置顶保持：0 层级变化 / 1 前台变化 / 2 每200ms / 3 每50ms / 4 关闭。</summary>
+    [ObservableProperty]
+    private int _topmostRefreshIndex;
+
+    public bool IsTopmostRefreshEnabled => WindowLevelIndex != (int)ToastWindowLevel.NormalWindow;
+
+    public bool UiaStatusVisible => WindowLevelIndex == (int)ToastWindowLevel.UIAccess;
+
+    public bool UiaPrepareVisible =>
+        WindowLevelIndex == (int)ToastWindowLevel.UIAccess && !ToastZOrderKeeper.HasUIAccessToken;
+
+    public string UiaStatusText => ToastZOrderKeeper.HasUIAccessToken
+        ? "当前状态：已获得 UIA 令牌"
+        : "当前状态：未获得 UIA 令牌（将回退普通置顶）";
 
     /// <summary>单击托盘图标行为：0 显示主窗口 / 1 打开托盘菜单 / 2 打开设置 / 3 无操作。</summary>
     [ObservableProperty]
@@ -388,6 +413,78 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.NotifyBehavior();
     }
 
+    partial void OnWindowLevelIndexChanged(int value)
+    {
+        if (_synchronizing || !Enum.IsDefined(typeof(ToastWindowLevel), value))
+            return;
+
+        var level = (ToastWindowLevel)value;
+        if (level == ToastWindowLevel.UIAccess
+            && !ToastZOrderKeeper.HasUIAccessToken
+            && !SettingsStore.Current.UiaAdminPrompted)
+        {
+            _ = ConfirmUiaAsync();
+            return;
+        }
+
+        ApplyWindowLevel(level);
+    }
+
+    private async Task ConfirmUiaAsync()
+    {
+        var confirmed = UiaGuideRequested is not null && await UiaGuideRequested();
+        if (!confirmed)
+        {
+            _synchronizing = true;
+            WindowLevelIndex = (int)SettingsStore.Current.ToastWindowLevel;
+            _synchronizing = false;
+            return;
+        }
+
+        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
+        SettingsStore.Current.UiaAdminPrompted = true;
+        SettingsStore.NotifyZOrder();
+        NotifyUiaState();
+        (Application.Current as App)?.RestartApplicationElevated();
+    }
+
+    private void ApplyWindowLevel(ToastWindowLevel level)
+    {
+        SettingsStore.Current.ToastWindowLevel = level;
+        SettingsStore.NotifyZOrder();
+        NotifyUiaState();
+    }
+
+    /// <summary>手动重新执行一次 UIA 版本准备（例如更新后丢失签名或清单时）。</summary>
+    public async Task RetryUiaPreparationAsync()
+    {
+        if (UiaGuideRequested is null || !await UiaGuideRequested())
+            return;
+
+        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
+        SettingsStore.Current.UiaAdminPrompted = true;
+        SettingsStore.NotifyZOrder();
+        NotifyUiaState();
+        (Application.Current as App)?.RestartApplicationElevated();
+    }
+
+    private void NotifyUiaState()
+    {
+        OnPropertyChanged(nameof(IsTopmostRefreshEnabled));
+        OnPropertyChanged(nameof(UiaStatusVisible));
+        OnPropertyChanged(nameof(UiaPrepareVisible));
+        OnPropertyChanged(nameof(UiaStatusText));
+    }
+
+    partial void OnTopmostRefreshIndexChanged(int value)
+    {
+        if (_synchronizing || !Enum.IsDefined(typeof(TopmostRefreshMode), value))
+            return;
+
+        SettingsStore.Current.TopmostRefreshMode = (TopmostRefreshMode)value;
+        SettingsStore.NotifyZOrder();
+    }
+
     partial void OnTrayClickIndexChanged(int value)
     {
         if (_synchronizing || !Enum.IsDefined(typeof(TrayClickAction), value))
@@ -555,6 +652,8 @@ public partial class SettingsViewModel : ObservableObject
         ThemeIndex = (int)defaults.Theme;
         PopupPositionIndex = (int)defaults.PopupPosition;
         PopupDurationSeconds = defaults.PopupDurationSeconds;
+        WindowLevelIndex = (int)defaults.ToastWindowLevel;
+        TopmostRefreshIndex = (int)defaults.TopmostRefreshMode;
 
         foreach (var option in BackdropOptions)
             option.IsSelected = option.Kind == defaults.Backdrop;
@@ -566,12 +665,14 @@ public partial class SettingsViewModel : ObservableObject
         UpdateOpacityAvailability();
         RefreshPresenterDevices();
         OnPropertyChanged(nameof(ToastOpacityEnabled));
+        NotifyUiaState();
         Updates.ReloadFromSettings();
 
         SettingsStore.NotifyAppearance();
         SettingsStore.NotifySurface();
         SettingsStore.NotifyBehavior();
         SettingsStore.NotifyToast();
+        SettingsStore.NotifyZOrder();
     }
 
     private void SelectBackdrop(BackdropKind kind)

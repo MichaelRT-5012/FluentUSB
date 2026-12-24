@@ -62,6 +62,7 @@ public partial class OobeWindow : Window, IAppearanceHost
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.BaselineRequested -= OnBaselineRequested;
+            _viewModel.UiaGuideRequested -= OnUiaGuideRequested;
         }
 
         _viewModel = DataContext as OobeViewModel;
@@ -71,11 +72,18 @@ public partial class OobeWindow : Window, IAppearanceHost
         _stepIndex = _viewModel.StepIndex;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.BaselineRequested += OnBaselineRequested;
+        _viewModel.UiaGuideRequested += OnUiaGuideRequested;
     }
 
     private async Task<bool> OnBaselineRequested()
     {
         var dialog = new PresenterBaselineWindow();
+        return await dialog.ShowDialog<bool>(this);
+    }
+
+    private async Task<bool> OnUiaGuideRequested()
+    {
+        var dialog = new UiaGuideWindow();
         return await dialog.ShowDialog<bool>(this);
     }
 
@@ -94,6 +102,7 @@ public partial class OobeWindow : Window, IAppearanceHost
         0 => WelcomeSection,
         1 => StartupSection,
         2 => AppearanceSection,
+        3 => ZOrderSection,
         _ => ToastSection,
     };
 

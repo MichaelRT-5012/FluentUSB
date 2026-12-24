@@ -64,6 +64,38 @@ public enum ToastStyle
     Window,
 }
 
+/// <summary>提示弹窗的窗口层级。</summary>
+public enum ToastWindowLevel
+{
+    /// <summary>普通窗口层级，不强制置顶，会被其他窗口遮挡。</summary>
+    NormalWindow,
+
+    /// <summary>普通置顶（Topmost），可被其它置顶窗口盖住。</summary>
+    Topmost,
+
+    /// <summary>UIA 置顶：使用 UIA 令牌，显示在其它置顶窗口之上。</summary>
+    UIAccess,
+}
+
+/// <summary>置顶保持（自动重新抢占层级）的触发方式。</summary>
+public enum TopmostRefreshMode
+{
+    /// <summary>窗口层级变化时重新置顶（推荐）。</summary>
+    OnZOrderChange,
+
+    /// <summary>前台窗口变化时重新置顶。</summary>
+    OnForegroundChange,
+
+    /// <summary>每 200ms 重新置顶。</summary>
+    Interval200ms,
+
+    /// <summary>每 50ms 重新置顶（不推荐，开销较高）。</summary>
+    Interval50ms,
+
+    /// <summary>关闭，只按层级设置置顶一次。</summary>
+    Off,
+}
+
 /// <summary>用户设置，持久化到 %AppData%\FluentUSB\settings.json。</summary>
 public sealed class AppSettings
 {
@@ -108,6 +140,15 @@ public sealed class AppSettings
 
     /// <summary>翻页笔提示弹窗的停留时长（秒）；鼠标悬停时暂停倒计时。</summary>
     public double PresenterToastDurationSeconds { get; set; } = 8;
+
+    /// <summary>提示弹窗的窗口层级。</summary>
+    public ToastWindowLevel ToastWindowLevel { get; set; } = ToastWindowLevel.NormalWindow;
+
+    /// <summary>置顶保持（自动重新抢占层级）的触发方式。</summary>
+    public TopmostRefreshMode TopmostRefreshMode { get; set; } = TopmostRefreshMode.OnZOrderChange;
+
+    /// <summary>是否已经引导过用户以管理员身份重启获取 UIA 令牌（只引导一次）。</summary>
+    public bool UiaAdminPrompted { get; set; }
 
     /// <summary>单击托盘图标时执行的操作（右键菜单不受影响）。</summary>
     public TrayClickAction TrayClickAction { get; set; } = TrayClickAction.ShowMainWindow;

@@ -70,6 +70,7 @@ public partial class SettingsWindow : Window, IAppearanceHost
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.BaselineRequested -= OnBaselineRequested;
+            _viewModel.UiaGuideRequested -= OnUiaGuideRequested;
         }
 
         _viewModel = DataContext as SettingsViewModel;
@@ -78,7 +79,14 @@ public partial class SettingsWindow : Window, IAppearanceHost
             _sectionIndex = _viewModel.SectionIndex;
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
             _viewModel.BaselineRequested += OnBaselineRequested;
+            _viewModel.UiaGuideRequested += OnUiaGuideRequested;
         }
+    }
+
+    private async Task<bool> OnUiaGuideRequested()
+    {
+        var dialog = new UiaGuideWindow();
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private async Task<bool> OnBaselineRequested()
@@ -95,6 +103,12 @@ public partial class SettingsWindow : Window, IAppearanceHost
 
     private void OnRefreshPresenterDevicesClick(object? sender, RoutedEventArgs e) =>
         _viewModel?.RefreshPresenterDevices();
+
+    private async void OnPrepareUiaClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is not null)
+            await _viewModel.RetryUiaPreparationAsync();
+    }
 
     private void OnTogglePresenterDeviceClick(object? sender, RoutedEventArgs e)
     {

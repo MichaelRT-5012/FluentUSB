@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <!-- 仅在需要构建 UIAccess 版本时通过 -p:EnableUIAccess=true 使用。
+       注意：Windows 要求启用 uiAccess="true" 的程序必须已签名且位于 Program Files 等安全位置，
+       否则系统会拒绝启动；普通调试与未签名发布请继续使用 app.manifest。 -->
+  <assemblyIdentity version="1.0.0.0" name="FluentUSB.Desktop"/>
+
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
+    <security>
+      <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
+        <requestedExecutionLevel level="asInvoker" uiAccess="true" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <!-- Windows 10 -->
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+</assembly>

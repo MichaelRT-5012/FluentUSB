@@ -26,6 +26,7 @@ public partial class UsbToastWindow : Window, IAppearanceHost
 
     private readonly DispatcherTimer _countdownTimer;
     private readonly DispatcherTimer _moveTimer;
+    private readonly ToastZOrderKeeper _zOrderKeeper;
     private readonly TimeSpan _duration;
     private readonly bool _preview;
     private readonly bool _animationsEnabled;
@@ -52,6 +53,8 @@ public partial class UsbToastWindow : Window, IAppearanceHost
     public UsbToastWindow(UsbDriveInfo drive, bool preview = false, bool autoOpened = false)
     {
         InitializeComponent();
+
+        _zOrderKeeper = new ToastZOrderKeeper(this);
 
         // 卡片底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);

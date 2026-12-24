@@ -207,7 +207,51 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- 第四步：插入弹窗 -->
+                    <!-- 第四步：悬浮窗层级 -->
+                    <StackPanel x:Name="ZOrderSection" Classes="StepBody"
+                                IsVisible="False">
+                        <Border Classes="RowCard">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <TextBlock Text="&#xE7C4;" Classes="RowIcon"/>
+                                <StackPanel Grid.Column="1" Margin="16,0,16,0" Spacing="1"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="窗口层级" Classes="RowLabel"/>
+                                    <TextBlock Text="提示弹窗的显示层级；UIA 置顶可高于其它置顶窗口"
+                                               Classes="Caption"/>
+                                    <TextBlock Text="{Binding UiaStatusText}" Classes="CaptionTertiary"
+                                               IsVisible="{Binding UiaStatusVisible}"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="2" Width="160"
+                                          SelectedIndex="{Binding WindowLevelIndex, Mode=TwoWay}">
+                                    <ComboBoxItem Content="普通窗口层级"/>
+                                    <ComboBoxItem Content="普通置顶"/>
+                                    <ComboBoxItem Content="UIA 置顶"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+
+                        <Border Classes="RowCard" IsEnabled="{Binding IsTopmostRefreshEnabled}">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <TextBlock Text="&#xE72C;" Classes="RowIcon"/>
+                                <StackPanel Grid.Column="1" Margin="16,0,16,0" Spacing="1"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="置顶保持" Classes="RowLabel"/>
+                                    <TextBlock Text="其它窗口抢占层级后自动重新置顶；仅置顶模式生效"
+                                               Classes="Caption"/>
+                                </StackPanel>
+                                <ComboBox Grid.Column="2" Width="190"
+                                          SelectedIndex="{Binding TopmostRefreshIndex, Mode=TwoWay}">
+                                    <ComboBoxItem Content="窗口层级变化时（推荐）"/>
+                                    <ComboBoxItem Content="前台窗口变化时"/>
+                                    <ComboBoxItem Content="每 200ms"/>
+                                    <ComboBoxItem Content="每 50ms（不推荐）"/>
+                                    <ComboBoxItem Content="关闭"/>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 第五步：插入弹窗 -->
                     <StackPanel x:Name="ToastSection" Classes="StepBody"
                                 IsVisible="False">
                         <Border Classes="RowCard">

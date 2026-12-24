@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FluentUSB.Views.UiaGuideWindow"
+        Width="500" SizeToContent="Height"
+        CanResize="False" ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Assets/app.ico"
+        Title="启用 UIA 置顶"
+        Background="{DynamicResource WindowSurfaceBrush}">
+
+    <StackPanel Margin="24,20,24,20" Spacing="10">
+        <TextBlock Text="启用 UIA 置顶" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock Classes="Caption" TextWrapping="Wrap"
+                   Text="UIA 置顶可以让提示弹窗显示在其它置顶窗口之上。标准 UIAccess 要求程序已签名并位于 Program Files 等安全位置。"/>
+        <TextBlock Classes="Caption" TextWrapping="Wrap"
+                   Text="点击“以管理员身份准备并重启”后，系统会弹出一次 UAC 授权。程序会执行一次准备：复制到 Program Files\FluentUSB、写入 uiAccess 清单、在本机创建并信任一个自签名证书，然后给副本签名并重启到它。"/>
+        <TextBlock Classes="Caption" TextWrapping="Wrap"
+                   Text="准备完成后，以后正常启动会自动使用 UIA 副本并获得 UIA 令牌，不再要求管理员权限。准备过程会写入 Program Files 和本机证书存储，部分安全软件可能提示，请选择允许。"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
+            <Button Content="取消" MinWidth="88" Click="OnCancelClick"/>
+            <Button Content="以管理员身份准备并重启" MinWidth="180" Classes="accent" IsDefault="True"
+                    Click="OnConfirmClick"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

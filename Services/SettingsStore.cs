@@ -25,6 +25,8 @@ internal static class SettingsStore
 
     private static DispatcherTimer? _saveTimer;
 
+    private static bool _loaded;
+
     public static AppSettings Current { get; private set; } = new();
 
     /// <summary>本次启动前设置文件是否已存在（用于判断是否为全新安装）。</summary>
@@ -42,8 +44,16 @@ internal static class SettingsStore
     /// <summary>插入弹窗外观（样式/背景/浓度）变化。</summary>
     public static event Action? ToastChanged;
 
+    /// <summary>提示弹窗的窗口层级或置顶保持方式变化。</summary>
+    public static event Action? ZOrderChanged;
+
     public static void Load()
     {
+        if (_loaded)
+            return;
+
+        _loaded = true;
+
         try
         {
             LoadedFromDisk = File.Exists(FilePath);
@@ -94,6 +104,12 @@ internal static class SettingsStore
         ToastChanged?.Invoke();
     }
 
+    public static void NotifyZOrder()
+    {
+        ScheduleSave();
+        ZOrderChanged?.Invoke();
+    }
+
     /// <summary>不影响当前界面的偏好项（如启动行为），只需落盘。</summary>
     public static void NotifyGeneral() => ScheduleSave();
 
@@ -135,6 +151,12 @@ internal static class SettingsStore
 
         if (!Enum.IsDefined(settings.UpdateChannel))
             settings.UpdateChannel = UpdateChannelPreference.Auto;
+
+        if (!Enum.IsDefined(settings.ToastWindowLevel))
+            settings.ToastWindowLevel = ToastWindowLevel.NormalWindow;
+
+        if (!Enum.IsDefined(settings.TopmostRefreshMode))
+            settings.TopmostRefreshMode = TopmostRefreshMode.OnZOrderChange;
 
         settings.SurfaceOpacity = Math.Clamp(settings.SurfaceOpacity, 0.4, 1.0);
         settings.ToastOpacity = Math.Clamp(settings.ToastOpacity, 0.4, 1.0);

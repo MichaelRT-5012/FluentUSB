@@ -12,7 +12,6 @@
         WindowStartupLocation="Manual"
         WindowDecorations="None"
         CanResize="False"
-        Topmost="True"
         ShowInTaskbar="False"
         ShowActivated="False"
         Background="Transparent"

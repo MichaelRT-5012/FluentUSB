@@ -32,6 +32,7 @@ public partial class PresenterToastWindow : Window, IAppearanceHost
 
     private readonly DispatcherTimer _countdownTimer;
     private readonly DispatcherTimer _moveTimer;
+    private readonly ToastZOrderKeeper _zOrderKeeper;
     private readonly TimeSpan _duration;
     private readonly bool _animationsEnabled;
     private readonly Stopwatch _clock = new();
@@ -66,6 +67,8 @@ public partial class PresenterToastWindow : Window, IAppearanceHost
     public PresenterToastWindow(PresenterDeviceInfo device, Action<PresenterToastAction>? onAction)
     {
         InitializeComponent();
+
+        _zOrderKeeper = new ToastZOrderKeeper(this);
 
         BackdropService.ApplySurface(this);
         _onAction = onAction;
