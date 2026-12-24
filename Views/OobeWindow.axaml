@@ -261,6 +261,20 @@
                         <Button Content="预览弹窗" Padding="14,6" HorizontalAlignment="Left"
                                 IsEnabled="{Binding ShowToastOnArrival}"
                                 Click="OnPreviewToastClick"/>
+
+                        <Border Classes="RowCard" Margin="0,8,0,0">
+                            <Grid ColumnDefinitions="Auto,*,Auto">
+                                <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                <StackPanel Grid.Column="1" Margin="16,0,16,0" Spacing="1"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="插入翻页笔时提示" Classes="RowLabel"/>
+                                    <TextBlock Text="默认关闭；开启时会引导录入键盘基线" Classes="Caption"/>
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="2"
+                                              IsChecked="{Binding PresenterToastEnabled, Mode=TwoWay}"
+                                              VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </Panel>
             </ScrollViewer>

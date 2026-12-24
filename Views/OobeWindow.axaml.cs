@@ -59,7 +59,10 @@ public partial class OobeWindow : Window, IAppearanceHost
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_viewModel is not null)
+        {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.BaselineRequested -= OnBaselineRequested;
+        }
 
         _viewModel = DataContext as OobeViewModel;
         if (_viewModel is null)
@@ -67,6 +70,13 @@ public partial class OobeWindow : Window, IAppearanceHost
 
         _stepIndex = _viewModel.StepIndex;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.BaselineRequested += OnBaselineRequested;
+    }
+
+    private async Task<bool> OnBaselineRequested()
+    {
+        var dialog = new PresenterBaselineWindow();
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)

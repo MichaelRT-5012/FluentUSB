@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FluentUSB.ViewModels"
+        x:Class="FluentUSB.Views.PresenterBaselineWindow"
+        Width="540" Height="440"
+        MinHeight="360"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Assets/app.ico"
+        Title="录入设备基线"
+        Background="{DynamicResource WindowSurfaceBrush}">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24,20,24,18">
+        <StackPanel Spacing="6">
+            <TextBlock Text="录入设备基线" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Classes="Caption" TextWrapping="Wrap"
+                       Text="请先拔下所有翻页笔，只保留常用的键盘、鼠标等输入设备，然后点击“录入基线”。之后插入不在基线里的键盘类设备时才会弹出提示。"/>
+        </StackPanel>
+
+        <Border Grid.Row="1" Margin="0,14,0,14" CornerRadius="4" Padding="12,8"
+                BorderThickness="1"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
+            <Grid RowDefinitions="Auto,*">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="CountText" Classes="Caption" VerticalAlignment="Center"/>
+                    <Button Grid.Column="1" Content="刷新" Padding="10,4" FontSize="12"
+                            Click="OnRefreshClick"/>
+                </Grid>
+
+                <ScrollViewer Grid.Row="1" Margin="0,6,0,0" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl x:Name="DeviceList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PresenterDeviceItemViewModel">
+                                <Grid ColumnDefinitions="Auto,*" Margin="0,5">
+                                    <TextBlock Text="&#xE765;"
+                                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                               FontSize="15"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               VerticalAlignment="Center"/>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0" Spacing="1">
+                                        <TextBlock Text="{Binding Name}" FontSize="13"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding IdText}" FontSize="11"
+                                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+
+                <TextBlock x:Name="EmptyText" Grid.Row="1"
+                           Text="未检测到键盘类设备"
+                           Classes="Caption"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           IsVisible="False"/>
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button Content="取消" MinWidth="88" Click="OnCancelClick"/>
+            <Button Content="录入基线" MinWidth="96" Classes="accent" Click="OnRecordClick"/>
+        </StackPanel>
+    </Grid>
+</Window>

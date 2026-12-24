@@ -1,6 +1,8 @@
 using System;
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentUSB.Models;
@@ -66,11 +68,15 @@ public partial class SettingsViewModel : ObservableObject
 
     private bool _synchronizing;
 
+    /// <summary>开启翻页笔提示或重新录入基线时请求弹窗（由设置窗口提供模态对话框）。</summary>
+    public Func<Task<bool>>? BaselineRequested;
+
     public SettingsViewModel()
     {
         var settings = SettingsStore.Current;
         var capabilities = BackdropService.Capabilities;
         _systemLocationPath = settings.SystemLocationPath;
+        _presenterToastEnabled = settings.PresenterToastEnabled;
         Updates = new UpdateViewModel();
 
         foreach (var kind in Enum.GetValues<BackdropKind>())
@@ -114,6 +120,7 @@ public partial class SettingsViewModel : ObservableObject
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
         _autoPlayOnDriveArrival = settings.AutoPlayOnDriveArrival;
         _autoPlayToastDurationSeconds = settings.AutoPlayToastDurationSeconds;
+        _presenterToastDurationSeconds = settings.PresenterToastDurationSeconds;
         _trayClickIndex = (int)settings.TrayClickAction;
         _surfaceOpacityPercent = Math.Round(settings.SurfaceOpacity * 100);
         _toastOpacityPercent = Math.Round(settings.ToastOpacity * 100);
@@ -125,6 +132,7 @@ public partial class SettingsViewModel : ObservableObject
         SyncSelection(settings.Backdrop);
         SyncToastSelection(settings.ToastBackdrop);
         UpdateOpacityAvailability();
+        RefreshPresenterDevices();
     }
 
     public ObservableCollection<BackdropOptionViewModel> BackdropOptions { get; } = [];
@@ -132,8 +140,24 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>插入弹窗的可选背景效果（仅整窗式生效）。</summary>
     public ObservableCollection<BackdropOptionViewModel> ToastBackdropOptions { get; } = [];
 
+    /// <summary>当前连接的键盘类 HID 设备列表（翻页笔设置页展示）。</summary>
+    public ObservableCollection<PresenterDeviceItemViewModel> PresenterDevices { get; } = [];
+
     /// <summary>「更新」分类的状态与操作。</summary>
     public UpdateViewModel Updates { get; }
+
+    /// <summary>插入翻页笔时是否提示；默认关闭，首次开启会引导录入键盘基线。</summary>
+    [ObservableProperty]
+    private bool _presenterToastEnabled;
+
+    public string PresenterBaselineSummary =>
+        SettingsStore.Current.PresenterBaseline.Count == 0
+            ? "尚未录入基线；开启时会引导录入"
+            : $"已记录 {SettingsStore.Current.PresenterBaseline.Count} 个基线设备";
+
+    public bool HasPresenterDevices => PresenterDevices.Count > 0;
+
+    public bool IsPresenterDeviceListEmpty => PresenterDevices.Count == 0;
 
     /// <summary>侧边栏当前分类：0 通用 / 1 外观 / 2 更新 / 3 关于。</summary>
     [ObservableProperty]
@@ -162,6 +186,10 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
     [ObservableProperty]
     private double _autoPlayToastDurationSeconds;
+
+    /// <summary>翻页笔提示弹窗的停留时长（秒）。</summary>
+    [ObservableProperty]
+    private double _presenterToastDurationSeconds;
 
     /// <summary>单击托盘图标行为：0 显示主窗口 / 1 打开托盘菜单 / 2 打开设置 / 3 无操作。</summary>
     [ObservableProperty]
@@ -213,6 +241,79 @@ public partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsAboutSection));
         OnPropertyChanged(nameof(SectionTitle));
         OnPropertyChanged(nameof(SectionDescription));
+
+        if (value == SectionGeneral)
+            RefreshPresenterDevices();
+    }
+
+    partial void OnPresenterToastEnabledChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        if (!value)
+        {
+            SettingsStore.Current.PresenterToastEnabled = false;
+            SettingsStore.NotifyGeneral();
+            return;
+        }
+
+        _ = EnablePresenterAsync();
+    }
+
+    private async Task EnablePresenterAsync()
+    {
+        var settings = SettingsStore.Current;
+        if (settings.PresenterBaseline.Count == 0 && BaselineRequested is not null)
+        {
+            var recorded = await BaselineRequested();
+            if (!recorded)
+            {
+                _synchronizing = true;
+                PresenterToastEnabled = false;
+                _synchronizing = false;
+                return;
+            }
+        }
+
+        settings.PresenterToastEnabled = true;
+        SettingsStore.NotifyGeneral();
+        RefreshPresenterDevices();
+    }
+
+    /// <summary>重新枚举当前键盘类设备并刷新设置页列表。</summary>
+    public void RefreshPresenterDevices()
+    {
+        var records = PresenterDeviceCatalog.EnumerateCurrentKeyboards();
+
+        PresenterDevices.Clear();
+        foreach (var record in records)
+            PresenterDevices.Add(new PresenterDeviceItemViewModel(record.Info, record.IsInBaseline, record.IsIgnored));
+
+        OnPropertyChanged(nameof(PresenterBaselineSummary));
+        OnPropertyChanged(nameof(HasPresenterDevices));
+        OnPropertyChanged(nameof(IsPresenterDeviceListEmpty));
+    }
+
+    /// <summary>标记 / 取消标记某个设备为普通键盘（按型号指纹加入或移出忽略名单）。</summary>
+    public void TogglePresenterIgnore(PresenterDeviceItemViewModel item)
+    {
+        var list = SettingsStore.Current.PresenterIgnoreList;
+        var fingerprint = item.Info.Fingerprint;
+        var existing = list.FirstOrDefault(entry => string.Equals(entry, fingerprint, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+            list.Remove(existing);
+        else
+            list.Add(fingerprint);
+
+        SettingsStore.NotifyGeneral();
+
+        foreach (var device in PresenterDevices)
+        {
+            var ignored = list.Any(entry => string.Equals(entry, device.Info.Fingerprint, StringComparison.OrdinalIgnoreCase));
+            device.Update(device.IsInBaseline, ignored);
+        }
     }
 
     partial void OnStartWithWindowsChanged(bool value)
@@ -275,6 +376,15 @@ public partial class SettingsViewModel : ObservableObject
             return;
 
         SettingsStore.Current.AutoPlayToastDurationSeconds = Math.Clamp(value, 1, 10);
+        SettingsStore.NotifyBehavior();
+    }
+
+    partial void OnPresenterToastDurationSecondsChanged(double value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.PresenterToastDurationSeconds = Math.Clamp(value, 2, 30);
         SettingsStore.NotifyBehavior();
     }
 
@@ -435,8 +545,10 @@ public partial class SettingsViewModel : ObservableObject
         SystemLocationPath = defaults.SystemLocationPath;
         SurfaceOpacityPercent = Math.Round(defaults.SurfaceOpacity * 100);
         ShowToastOnArrival = defaults.ShowToastOnDriveArrival;
+        PresenterToastEnabled = defaults.PresenterToastEnabled;
         AutoPlayOnDriveArrival = defaults.AutoPlayOnDriveArrival;
         AutoPlayToastDurationSeconds = defaults.AutoPlayToastDurationSeconds;
+        PresenterToastDurationSeconds = defaults.PresenterToastDurationSeconds;
         TrayClickIndex = (int)defaults.TrayClickAction;
         ToastStyleIndex = (int)defaults.ToastStyle;
         ToastOpacityPercent = Math.Round(defaults.ToastOpacity * 100);
@@ -452,6 +564,7 @@ public partial class SettingsViewModel : ObservableObject
 
         _synchronizing = false;
         UpdateOpacityAvailability();
+        RefreshPresenterDevices();
         OnPropertyChanged(nameof(ToastOpacityEnabled));
         Updates.ReloadFromSettings();
 

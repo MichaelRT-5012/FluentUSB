@@ -67,14 +67,39 @@ public partial class SettingsWindow : Window, IAppearanceHost
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_viewModel is not null)
+        {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _viewModel.BaselineRequested -= OnBaselineRequested;
+        }
 
         _viewModel = DataContext as SettingsViewModel;
         if (_viewModel is not null)
         {
             _sectionIndex = _viewModel.SectionIndex;
             _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _viewModel.BaselineRequested += OnBaselineRequested;
         }
+    }
+
+    private async Task<bool> OnBaselineRequested()
+    {
+        var dialog = new PresenterBaselineWindow();
+        var recorded = await dialog.ShowDialog<bool>(this);
+        if (recorded)
+            _viewModel?.RefreshPresenterDevices();
+        return recorded;
+    }
+
+    private async void OnRecordBaselineClick(object? sender, RoutedEventArgs e) =>
+        await OnBaselineRequested();
+
+    private void OnRefreshPresenterDevicesClick(object? sender, RoutedEventArgs e) =>
+        _viewModel?.RefreshPresenterDevices();
+
+    private void OnTogglePresenterDeviceClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: PresenterDeviceItemViewModel item })
+            _viewModel?.TogglePresenterIgnore(item);
     }
 
     // 分类切换：旧内容向切换的反方向淡出，新内容从切换方向进入

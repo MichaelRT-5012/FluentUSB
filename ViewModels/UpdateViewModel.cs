@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Net;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -425,13 +427,53 @@ public partial class UpdateViewModel : ObservableObject
                        + $"最新 {latest.DisplayVersion} · 发布于 {latest.PublishedAt:yyyy-MM-dd}";
     }
 
-    /// <summary>把 release 正文压缩成一段可读摘要，去掉 Markdown 标题与列表符号。</summary>
+    private static readonly Regex HtmlCommentRegex = new(@"<!--[\s\S]*?-->", RegexOptions.Compiled);
+    private static readonly Regex HtmlBlockRegex = new(@"<(script|style)\b[^>]*>[\s\S]*?</\1\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex HtmlLineBreakRegex = new(@"<br\s*/?>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex HtmlTagRegex = new(@"</?[a-zA-Z][^>]*>", RegexOptions.Compiled);
+    private static readonly Regex MarkdownImageRegex = new(@"!\[([^\]]*)\]\([^)]*\)", RegexOptions.Compiled);
+    private static readonly Regex MarkdownLinkRegex = new(@"\[([^\]]+)\]\([^)]*\)", RegexOptions.Compiled);
+    private static readonly Regex AutolinkRegex = new(@"<https?://[^>]+>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex LineMarkerRegex = new(@"^(?:(?:#{1,6}|>)\s*|[-*+]\s+)+", RegexOptions.Compiled);
+    private static readonly Regex TaskMarkerRegex = new(@"^\[[ xX]\]\s+", RegexOptions.Compiled);
+    private static readonly Regex HorizontalRuleRegex = new(@"^(?:[-*_]\s*){3,}$", RegexOptions.Compiled);
+    private static readonly Regex GitHubAlertRegex = new(@"^\[![A-Za-z]+\]$", RegexOptions.Compiled);
+    private static readonly Regex MultiSpaceRegex = new(@"[ \t]{2,}", RegexOptions.Compiled);
+
+    /// <summary>
+    /// 把 release 正文压缩成一段可读摘要：去掉 HTML 标签/注释/图片、Markdown 链接与修饰符、标题和列表符号。
+    /// </summary>
     private static string TrimNotes(string notes)
     {
-        var lines = notes
-            .Replace("\r\n", "\n")
+        if (string.IsNullOrWhiteSpace(notes))
+            return string.Empty;
+
+        var text = notes.Replace("\r\n", "\n").Replace('\r', '\n');
+
+        // 先去掉 HTML 注释、script/style 内容与标签，保留标签内文字；<br> 转为换行。
+        text = HtmlCommentRegex.Replace(text, " ");
+        text = HtmlBlockRegex.Replace(text, " ");
+        text = HtmlLineBreakRegex.Replace(text, "\n");
+        text = HtmlTagRegex.Replace(text, " ");
+        text = WebUtility.HtmlDecode(text).Replace('\u00A0', ' ');
+
+        // Markdown 图片只保留 alt 文本，链接只保留文字，自动链接直接去掉。
+        text = MarkdownImageRegex.Replace(text, "$1");
+        text = MarkdownLinkRegex.Replace(text, "$1");
+        text = AutolinkRegex.Replace(text, " ");
+
+        var lines = text
             .Split('\n')
-            .Select(line => line.Trim().TrimStart('#', '-', '*', '>', ' '))
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && !HorizontalRuleRegex.IsMatch(line))
+            .Select(line => LineMarkerRegex.Replace(line, string.Empty))
+            .Select(line => TaskMarkerRegex.Replace(line, string.Empty))
+            .Select(line => GitHubAlertRegex.Replace(line, string.Empty))
+            .Select(line => line.Replace("**", string.Empty)
+                .Replace("__", string.Empty)
+                .Replace("~~", string.Empty)
+                .Replace("`", string.Empty))
+            .Select(line => MultiSpaceRegex.Replace(line, " ").Trim())
             .Where(line => line.Length > 0);
 
         var summary = string.Join('\n', lines);

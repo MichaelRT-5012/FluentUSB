@@ -382,6 +382,80 @@
                                 <Border Classes="SectionDivider"/>
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE765;" Classes="GroupIcon"/>
+                                    <TextBlock Text="翻页笔提示" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="插入翻页笔时提示" Classes="RowLabel"/>
+                                            <TextBlock Text="默认关闭；首次开启会引导录入键盘基线"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding PresenterToastEnabled, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE8B7;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="设备基线" Classes="RowLabel"/>
+                                            <TextBlock Text="{Binding PresenterBaselineSummary}"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="重新录入基线" Padding="12,4"
+                                                FontSize="13" VerticalAlignment="Center"
+                                                Click="OnRecordBaselineClick"/>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0" Padding="16,12">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <TextBlock Text="当前键盘类设备" Classes="RowLabel"
+                                                       VerticalAlignment="Center"/>
+                                            <Button Grid.Column="1" Content="刷新" Padding="10,3"
+                                                    FontSize="12" Click="OnRefreshPresenterDevicesClick"/>
+                                        </Grid>
+                                        <TextBlock Text="未检测到键盘类设备" Classes="Caption"
+                                                   IsVisible="{Binding IsPresenterDeviceListEmpty}"/>
+                                        <ItemsControl ItemsSource="{Binding PresenterDevices}"
+                                                      IsVisible="{Binding HasPresenterDevices}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:PresenterDeviceItemViewModel">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,4">
+                                                        <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                                        <StackPanel Grid.Column="1" Margin="20,0,12,0"
+                                                                    Spacing="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontSize="13"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding IdText}"
+                                                                       Classes="CaptionTertiary"/>
+                                                            <TextBlock Text="{Binding StatusText}"
+                                                                       Classes="Caption"/>
+                                                        </StackPanel>
+                                                        <Button Grid.Column="2"
+                                                                Content="{Binding ToggleText}"
+                                                                Padding="10,4" FontSize="12"
+                                                                VerticalAlignment="Center"
+                                                                Click="OnTogglePresenterDeviceClick"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
                                     <Image Width="16" Height="16" Source="/Assets/app-icon.png"
                                            RenderOptions.BitmapInterpolationMode="HighQuality"/>
                                     <TextBlock Text="托盘" Classes="GroupHeader"/>
@@ -623,13 +697,20 @@
                                     </Grid>
                                 </Border>
 
-                                <Border Classes="RowCard" Margin="0,4,0,0"
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE823;" Classes="GroupIcon"/>
+                                    <TextBlock Text="弹窗时长" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard"
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
                                         <TextBlock Text="&#xE823;" Classes="RowIcon"/>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
-                                            <TextBlock Text="停留时长" Classes="RowLabel"/>
+                                            <TextBlock Text="U 盘插入提示时长" Classes="RowLabel"/>
                                             <TextBlock Text="悬停时暂停倒计时" Classes="Caption"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Width="200" VerticalAlignment="Center">
@@ -654,6 +735,22 @@
                                             <controls:ValueSlider Minimum="1" Maximum="10"
                                                                  Format="{}{0:0} 秒"
                                                                  Value="{Binding AutoPlayToastDurationSeconds, Mode=TwoWay}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="翻页笔提示时长" Classes="RowLabel"/>
+                                            <TextBlock Text="悬停时暂停倒计时" Classes="Caption"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2" Width="200" VerticalAlignment="Center">
+                                            <controls:ValueSlider Minimum="2" Maximum="30"
+                                                                 Format="{}{0:0} 秒"
+                                                                 Value="{Binding PresenterToastDurationSeconds, Mode=TwoWay}"/>
                                         </StackPanel>
                                     </Grid>
                                 </Border>

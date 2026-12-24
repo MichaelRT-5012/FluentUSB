@@ -22,6 +22,11 @@ public sealed class UsbDeviceMonitor : IDisposable
     private const int DBT_DEVICEARRIVAL = 0x8000;
     private const int DBT_DEVICEREMOVECOMPLETE = 0x8004;
     private const uint DBT_DEVTYP_VOLUME = 0x0002;
+    private const uint DBT_DEVTYP_DEVICEINTERFACE = 0x0005;
+    private const uint DeviceNotifyWindowHandle = 0;
+
+    // HID 设备接口类 GUID：翻页笔/键盘/鼠标等 HID 设备到达时都会触发
+    private static readonly Guid GuidDevInterfaceHid = new("4d1e55b2-f16f-11cf-88cb-001111000030");
 
     private const int ProbeAttempts = 50;
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromMilliseconds(100);
@@ -34,6 +39,7 @@ public sealed class UsbDeviceMonitor : IDisposable
     private WndProcDelegate? _wndProcDelegate; // 持有引用防止被 GC 回收
     private GCHandle _wndProcHandle;
     private IntPtr _hwnd;
+    private IntPtr _hidNotify;
     private bool _disposed;
 
     /// <summary>U 盘插入并挂载完成（UI 线程回调），参数为盘符信息。</summary>
@@ -41,6 +47,9 @@ public sealed class UsbDeviceMonitor : IDisposable
 
     /// <summary>U 盘被移除（UI 线程回调），参数为盘符，如 "D:"。</summary>
     public event Action<string>? DriveRemoved;
+
+    /// <summary>HID 设备接口到达（UI 线程回调），参数为设备接口路径。</summary>
+    public event Action<string>? HidInterfaceArrived;
 
     /// <summary>
     /// 主动弹出成功后同步监听器内部状态（仅 UI 线程调用）。
@@ -138,6 +147,25 @@ public sealed class UsbDeviceMonitor : IDisposable
                 return;
             }
 
+            // 监听 HID 设备接口到达（翻页笔识别用）；失败不影响 U 盘监听
+            try
+            {
+                var filter = new DevBroadcastDeviceInterface
+                {
+                    Size = (uint)Marshal.SizeOf<DevBroadcastDeviceInterface>(),
+                    DeviceType = DBT_DEVTYP_DEVICEINTERFACE,
+                    ClassGuid = GuidDevInterfaceHid,
+                    Name = string.Empty,
+                };
+                _hidNotify = RegisterDeviceNotificationW(_hwnd, ref filter, DeviceNotifyWindowHandle);
+                if (_hidNotify == IntPtr.Zero)
+                    Log.Warn($"注册 HID 设备通知失败，Win32 错误码 {Marshal.GetLastWin32Error()}，翻页笔识别不可用");
+            }
+            catch (Exception ex)
+            {
+                Log.Error("注册 HID 设备通知失败", ex);
+            }
+
             _windowReady.Set();
 
             int result;
@@ -149,6 +177,12 @@ public sealed class UsbDeviceMonitor : IDisposable
 
             if (result < 0)
                 Log.Warn("U 盘监听消息循环异常退出");
+
+            if (_hidNotify != IntPtr.Zero)
+            {
+                UnregisterDeviceNotification(_hidNotify);
+                _hidNotify = IntPtr.Zero;
+            }
 
             DestroyWindow(_hwnd);
             _hwnd = IntPtr.Zero;
@@ -176,13 +210,24 @@ public sealed class UsbDeviceMonitor : IDisposable
                     // 只把事件类型与盘符掩码投递到 UI 线程。
                     // 先校验公共头部的长度与类型，避免把其它设备广播结构按卷结构越界读取。
                     var size = Marshal.ReadInt32(lParam);
-                    if (size >= Marshal.SizeOf<DevBroadcastVolume>()
-                        && Marshal.ReadInt32(lParam, 4) == DBT_DEVTYP_VOLUME)
+                    var deviceType = (uint)Marshal.ReadInt32(lParam, 4);
+                    if (deviceType == DBT_DEVTYP_VOLUME
+                        && size >= Marshal.SizeOf<DevBroadcastVolume>())
                     {
                         var volume = Marshal.PtrToStructure<DevBroadcastVolume>(lParam);
                         var deviceEvent = (int)wParam;
                         var unitMask = volume.UnitMask;
                         Dispatcher.UIThread.Post(() => OnVolumeEvent(deviceEvent, unitMask));
+                    }
+                    else if (deviceType == DBT_DEVTYP_DEVICEINTERFACE
+                             && (int)wParam == DBT_DEVICEARRIVAL
+                             && size > DeviceInterfaceNameOffset)
+                    {
+                        // DEV_BROADCAST_DEVICEINTERFACE 的 dbcc_name 是变长字符串，紧跟固定头部
+                        var namePtr = IntPtr.Add(lParam, DeviceInterfaceNameOffset);
+                        var interfacePath = Marshal.PtrToStringUni(namePtr);
+                        if (!string.IsNullOrEmpty(interfacePath))
+                            Dispatcher.UIThread.Post(() => HidInterfaceArrived?.Invoke(interfacePath));
                     }
                     break;
 
@@ -346,6 +391,20 @@ public sealed class UsbDeviceMonitor : IDisposable
         public ushort Flags;
     }
 
+    private const int DeviceInterfaceNameOffset = 28; // Size + DeviceType + Reserved + GUID(16)
+
+    /// <summary>注册 HID 通知用的 DEV_BROADCAST_DEVICEINTERFACE 结构。</summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct DevBroadcastDeviceInterface
+    {
+        public uint Size;
+        public uint DeviceType;
+        public uint Reserved;
+        public Guid ClassGuid;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string Name;
+    }
+
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern ushort RegisterClassExW(ref WNDCLASSEXW lpWndClass);
 
@@ -374,6 +433,13 @@ public sealed class UsbDeviceMonitor : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool DestroyWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr RegisterDeviceNotificationW(IntPtr hRecipient,
+        ref DevBroadcastDeviceInterface notificationFilter, uint flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterDeviceNotification(IntPtr handle);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandleW(string? lpModuleName);

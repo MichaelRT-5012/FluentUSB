@@ -1,6 +1,7 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FluentUSB.Models;
 using FluentUSB.Services;
@@ -58,6 +59,9 @@ public partial class OobeViewModel : ObservableObject
 
     private bool _synchronizing;
 
+    /// <summary>开启翻页笔提示时请求弹窗录入设备基线（由窗口提供模态对话框）。</summary>
+    public Func<Task<bool>>? BaselineRequested;
+
     public OobeViewModel()
     {
         var settings = SettingsStore.Current;
@@ -65,6 +69,7 @@ public partial class OobeViewModel : ObservableObject
         _startWithWindows = StartupService.IsEnabled;
         _showMainWindowOnStartup = settings.ShowMainWindowOnStartup;
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
+        _presenterToastEnabled = settings.PresenterToastEnabled;
         _themeIndex = (int)settings.Theme;
         _toastStyleIndex = (int)settings.ToastStyle;
         _popupPositionIndex = (int)settings.PopupPosition;
@@ -94,6 +99,10 @@ public partial class OobeViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _showToastOnArrival;
+
+    /// <summary>插入翻页笔时是否提示；默认关闭，首次开启会引导录入键盘基线。</summary>
+    [ObservableProperty]
+    private bool _presenterToastEnabled;
 
     /// <summary>主题：0 跟随系统 / 1 深色 / 2 浅色。</summary>
     [ObservableProperty]
@@ -127,7 +136,7 @@ public partial class OobeViewModel : ObservableObject
         0 => "几个简单设置，之后随时可以在设置中修改",
         1 => "决定 FluentUSB 如何随系统启动",
         2 => "选择喜欢的窗口观感",
-        _ => "设置插入 U 盘时的提示方式",
+        _ => "设置插入 U 盘与翻页笔时的提示方式",
     };
 
     public void GoNext()
@@ -224,6 +233,40 @@ public partial class OobeViewModel : ObservableObject
 
         SettingsStore.Current.ShowToastOnDriveArrival = value;
         SettingsStore.NotifyToast();
+    }
+
+    partial void OnPresenterToastEnabledChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        if (!value)
+        {
+            SettingsStore.Current.PresenterToastEnabled = false;
+            SettingsStore.NotifyGeneral();
+            return;
+        }
+
+        _ = EnablePresenterAsync();
+    }
+
+    private async Task EnablePresenterAsync()
+    {
+        var settings = SettingsStore.Current;
+        if (settings.PresenterBaseline.Count == 0 && BaselineRequested is not null)
+        {
+            var recorded = await BaselineRequested();
+            if (!recorded)
+            {
+                _synchronizing = true;
+                PresenterToastEnabled = false;
+                _synchronizing = false;
+                return;
+            }
+        }
+
+        settings.PresenterToastEnabled = true;
+        SettingsStore.NotifyGeneral();
     }
 
     partial void OnThemeIndexChanged(int value)

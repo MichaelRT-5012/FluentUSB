@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace FluentUSB.Models;
 
@@ -105,6 +106,9 @@ public sealed class AppSettings
     /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
     public double AutoPlayToastDurationSeconds { get; set; } = 5;
 
+    /// <summary>翻页笔提示弹窗的停留时长（秒）；鼠标悬停时暂停倒计时。</summary>
+    public double PresenterToastDurationSeconds { get; set; } = 8;
+
     /// <summary>单击托盘图标时执行的操作（右键菜单不受影响）。</summary>
     public TrayClickAction TrayClickAction { get; set; } = TrayClickAction.ShowMainWindow;
 
@@ -117,4 +121,13 @@ public sealed class AppSettings
 
     /// <summary>更新频道偏好；Auto 表示跟随当前构建的频道。</summary>
     public UpdateChannelPreference UpdateChannel { get; set; } = UpdateChannelPreference.Auto;
+
+    /// <summary>插入翻页笔时是否弹出提示；默认关闭，首次开启会引导录入键盘设备基线。</summary>
+    public bool PresenterToastEnabled { get; set; }
+
+    /// <summary>录入基线时已存在的键盘类设备标识（ContainerID）；之后只对不在基线里的新增设备提示。</summary>
+    public List<string> PresenterBaseline { get; set; } = [];
+
+    /// <summary>被用户标记为“普通键盘”的设备指纹列表。</summary>
+    public List<string> PresenterIgnoreList { get; set; } = [];
 }

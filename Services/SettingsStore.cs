@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia.Threading;
@@ -143,9 +144,21 @@ internal static class SettingsStore
         settings.PopupDurationSeconds = Math.Clamp(settings.PopupDurationSeconds, 2, 30);
         // 自动播放成功提示的停留时长（1 ~ 10 秒）
         settings.AutoPlayToastDurationSeconds = Math.Clamp(settings.AutoPlayToastDurationSeconds, 1, 10);
+        // 翻页笔提示的停留时长（2 ~ 30 秒）
+        settings.PresenterToastDurationSeconds = Math.Clamp(settings.PresenterToastDurationSeconds, 2, 30);
 
         if (string.IsNullOrWhiteSpace(settings.SystemLocationPath))
             settings.SystemLocationPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+        settings.PresenterBaseline = (settings.PresenterBaseline ?? [])
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        settings.PresenterIgnoreList = (settings.PresenterIgnoreList ?? [])
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         return settings;
     }

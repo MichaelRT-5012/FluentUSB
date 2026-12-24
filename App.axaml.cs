@@ -16,6 +16,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 
 // 本应用依赖资源管理器与 Win32 设备消息，仅面向 Windows
 [assembly: SupportedOSPlatform("windows")]
@@ -33,6 +34,8 @@ public partial class App : Application
     private InstanceConflictWindow? _conflictWindow;
     private UpdateToastWindow? _updateToast;
     private UsbDeviceMonitor? _usbMonitor;
+    private PresenterDetectionService? _presenterService;
+    private PresenterToastWindow? _presenterToast;
     private readonly List<MessageWindow> _messageWindows = [];
 
     // 每个盘符一个内建文件浏览器，重复打开时只激活已有窗口
@@ -165,6 +168,8 @@ public partial class App : Application
         {
             if (window is UsbToastWindow toast)
                 toast.ApplyToastAppearance();
+            else if (window is PresenterToastWindow presenterToast)
+                presenterToast.ApplyToastAppearance();
             else
                 BackdropService.Apply(window);
         }
@@ -198,6 +203,9 @@ public partial class App : Application
 
         if (_updateToast is not null)
             yield return _updateToast;
+
+        if (_presenterToast is not null)
+            yield return _presenterToast;
 
         foreach (var message in _messageWindows)
             yield return message;
@@ -265,19 +273,174 @@ public partial class App : Application
         toast.Show();
     }
 
-    /// <summary>启动 U 盘插拔监听。</summary>
-    private void StartUsbMonitor()    {
+    /// <summary>启动 U 盘插拔监听与翻页笔识别。</summary>
+    private void StartUsbMonitor()
+    {
         try
         {
+            _presenterService = new PresenterDetectionService();
+            _presenterService.PresenterArrived += OnPresenterArrived;
+
             _usbMonitor = new UsbDeviceMonitor();
             _usbMonitor.DriveArrived += OnUsbDriveArrived;
             _usbMonitor.DriveRemoved += OnUsbDriveRemoved;
+            _usbMonitor.HidInterfaceArrived += OnHidInterfaceArrived;
             _usbMonitor.Start();
         }
         catch (Exception ex)
         {
             Log.Error("启动 U 盘监听失败", ex);
         }
+    }
+
+    private void OnHidInterfaceArrived(string interfacePath) =>
+        _presenterService?.HandleHidArrival(interfacePath);
+
+    private void OnPresenterArrived(PresenterDeviceInfo device)
+    {
+        _presenterToast?.Dismiss();
+
+        var toast = new PresenterToastWindow(device, action => HandlePresenterAction(device, action));
+        toast.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_presenterToast, toast))
+                _presenterToast = null;
+        };
+
+        _presenterToast = toast;
+        toast.Show();
+    }
+
+    private void HandlePresenterAction(PresenterDeviceInfo device, PresenterToastAction action)
+    {
+        switch (action)
+        {
+            case PresenterToastAction.OpenPowerPoint:
+                OpenPowerPoint();
+                break;
+
+            case PresenterToastAction.ShowDetails:
+                ShowMessage("设备信息", device.DetailsText);
+                break;
+
+            case PresenterToastAction.CorrectNotPresenter:
+                MarkPresenterAsKeyboard(device);
+                break;
+
+            case PresenterToastAction.IgnoreDevice:
+                AddPresenterToBaseline(device);
+                break;
+        }
+    }
+
+    /// <summary>标记为普通键盘：按型号指纹记住，以后同型号插入都不提示。</summary>
+    private void MarkPresenterAsKeyboard(PresenterDeviceInfo device)
+    {
+        var list = SettingsStore.Current.PresenterIgnoreList;
+        if (!list.Any(item => string.Equals(item, device.Fingerprint, StringComparison.OrdinalIgnoreCase)))
+        {
+            list.Add(device.Fingerprint);
+            SettingsStore.NotifyGeneral();
+        }
+
+        Log.Info($"用户标记为普通键盘：{device.DisplayName}（{device.Fingerprint}）");
+        RefreshSettingsPresenterDevices();
+        ShowInfo("已标记为普通键盘", "以后插入这个型号时不再提示。");
+    }
+
+    /// <summary>不再提示此设备：把当前物理设备加入基线，以后同一设备插入不提示。</summary>
+    private void AddPresenterToBaseline(PresenterDeviceInfo device)
+    {
+        var list = SettingsStore.Current.PresenterBaseline;
+        if (!list.Any(item => string.Equals(item, device.ContainerId, StringComparison.OrdinalIgnoreCase)))
+        {
+            list.Add(device.ContainerId);
+            SettingsStore.NotifyGeneral();
+        }
+
+        Log.Info($"用户将设备加入基线：{device.DisplayName}（{device.ContainerId}）");
+        RefreshSettingsPresenterDevices();
+        ShowInfo("已加入基线", "以后插入此设备时不再提示。");
+    }
+
+    private void RefreshSettingsPresenterDevices()
+    {
+        if (_settingsWindow?.DataContext is SettingsViewModel viewModel)
+            viewModel.RefreshPresenterDevices();
+    }
+
+    /// <summary>打开最近使用的演示文稿；没有则启动 PowerPoint。</summary>
+    private void OpenPowerPoint()
+    {
+        try
+        {
+            var recent = FindRecentPowerPointFile();
+            if (recent is not null)
+            {
+                Process.Start(new ProcessStartInfo(recent) { UseShellExecute = true });
+                return;
+            }
+
+            Process.Start(new ProcessStartInfo("powerpnt.exe") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("打开 PowerPoint 失败", ex);
+            ShowInfo("无法打开 PowerPoint", "未找到 PowerPoint，请确认已安装 Microsoft Office。");
+        }
+    }
+
+    private static string? FindRecentPowerPointFile()
+    {
+        try
+        {
+            using var office = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Office");
+            if (office is null)
+                return null;
+
+            foreach (var version in office.GetSubKeyNames()
+                         .OrderByDescending(name => name, StringComparer.OrdinalIgnoreCase))
+            {
+                using var mru = office.OpenSubKey($@"{version}\PowerPoint\File MRU");
+                if (mru is null)
+                    continue;
+
+                var itemNames = mru.GetValueNames()
+                    .Where(name => name.StartsWith("Item ", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(ParseMruIndex);
+
+                foreach (var valueName in itemNames)
+                {
+                    if (mru.GetValue(valueName) is not string raw)
+                        continue;
+
+                    var path = raw.TrimStart('*');
+                    var extIndex = path.LastIndexOf(".ppt", StringComparison.OrdinalIgnoreCase);
+                    if (extIndex < 0)
+                        continue;
+
+                    var end = extIndex + 4;
+                    if (end < path.Length && path[end] == 'x')
+                        end++;
+                    path = path[..end];
+
+                    if (File.Exists(path))
+                        return path;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取最近演示文稿失败：{ex.Message}");
+        }
+
+        return null;
+    }
+
+    private static int ParseMruIndex(string name)
+    {
+        var parts = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length > 1 && int.TryParse(parts[1], out var index) ? index : int.MaxValue;
     }
 
     // U 盘插入：弹出提示窗，并同步到主窗口列表

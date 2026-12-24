@@ -22,7 +22,11 @@ internal static class UpdateService
 {
     public const string Repository = "MichaelRT-5012/FluentUSB";
 
-    private const string ReleasesApi = $"https://api.github.com/repos/{Repository}/releases?per_page=30";
+    // 每页拉满 100 条并沿 Link 响应头继续翻页，避免较早的 Release 落到第一页之外后查不到。
+    private const string ReleasesApi = $"https://api.github.com/repos/{Repository}/releases?per_page=100";
+
+    // 最多翻 20 页（2000 条 Release），防止异常 Link 头导致无限翻页。
+    private const int MaxReleasePages = 20;
 
     private static readonly HttpClient Http = CreateClient();
 
@@ -127,33 +131,80 @@ internal static class UpdateService
 
     private static async Task<List<ReleaseInfo>> FetchReleasesAsync(CancellationToken token)
     {
-        using var response = await Http.GetAsync(ReleasesApi, token);
-        if (!response.IsSuccessStatusCode)
-        {
-            // 403 多半是未认证请求触发了 API 限流
-            throw new HttpRequestException(response.StatusCode switch
-            {
-                System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests
-                    => "GitHub API 请求过于频繁，请稍后再试",
-                System.Net.HttpStatusCode.NotFound => "GitHub 上未找到该仓库的 Release 列表",
-                >= System.Net.HttpStatusCode.InternalServerError
-                    => $"GitHub 服务暂时不可用（{(int)response.StatusCode}），请稍后重试",
-                _ => $"GitHub 返回 {(int)response.StatusCode}",
-            });
-        }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token);
-
         var releases = new List<ReleaseInfo>();
-        foreach (var item in document.RootElement.EnumerateArray())
+        string? nextUrl = ReleasesApi;
+
+        for (var page = 0; nextUrl is not null && page < MaxReleasePages; page++)
         {
-            var release = ParseRelease(item);
-            if (release is not null)
-                releases.Add(release);
+            using var response = await Http.GetAsync(nextUrl, token);
+            if (!response.IsSuccessStatusCode)
+            {
+                // 403 多半是未认证请求触发了 API 限流
+                throw new HttpRequestException(response.StatusCode switch
+                {
+                    System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests
+                        => "GitHub API 请求过于频繁，请稍后再试",
+                    System.Net.HttpStatusCode.NotFound => "GitHub 上未找到该仓库的 Release 列表",
+                    >= System.Net.HttpStatusCode.InternalServerError
+                        => $"GitHub 服务暂时不可用（{(int)response.StatusCode}），请稍后重试",
+                    _ => $"GitHub 返回 {(int)response.StatusCode}",
+                });
+            }
+
+            await using (var stream = await response.Content.ReadAsStreamAsync(token))
+            using (var document = await JsonDocument.ParseAsync(stream, cancellationToken: token))
+            {
+                foreach (var item in document.RootElement.EnumerateArray())
+                {
+                    var release = ParseRelease(item);
+                    if (release is not null)
+                        releases.Add(release);
+                }
+            }
+
+            nextUrl = GetNextPageUrl(response);
         }
 
         return releases;
+    }
+
+    /// <summary>
+    /// 解析 GitHub 分页响应头 Link 中的 rel="next" 地址；
+    /// 只接受 https://api.github.com 下的链接，避免跟随异常响应头跳转到其他主机。
+    /// </summary>
+    private static string? GetNextPageUrl(HttpResponseMessage response)
+    {
+        if (!response.Headers.TryGetValues("Link", out var headerValues))
+            return null;
+
+        foreach (var headerValue in headerValues)
+        {
+            foreach (var part in headerValue.Split(','))
+            {
+                var segments = part.Split(';');
+                if (segments.Length < 2)
+                    continue;
+
+                var target = segments[0].Trim();
+                if (target.Length < 3 || target[0] != '<' || target[^1] != '>')
+                    continue;
+
+                var isNext = segments.Skip(1).Any(segment =>
+                    segment.Trim().Equals("rel=\"next\"", StringComparison.OrdinalIgnoreCase));
+                if (!isNext)
+                    continue;
+
+                var url = target[1..^1];
+                if (Uri.TryCreate(url, UriKind.Absolute, out var uri)
+                    && uri.Scheme == Uri.UriSchemeHttps
+                    && uri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    return url;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static ReleaseInfo? ParseRelease(JsonElement item)
