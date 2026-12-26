@@ -123,6 +123,7 @@ public partial class SettingsViewModel : ObservableObject
         _showMainWindowOnStartup = settings.ShowMainWindowOnStartup;
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
         _autoPlayOnDriveArrival = settings.AutoPlayOnDriveArrival;
+        _showFileThumbnails = settings.ShowFileThumbnails;
         _autoPlayToastDurationSeconds = settings.AutoPlayToastDurationSeconds;
         _presenterToastDurationSeconds = settings.PresenterToastDurationSeconds;
         _trayClickIndex = (int)settings.TrayClickAction;
@@ -188,6 +189,10 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>插入 U 盘时是否自动打开文件浏览器。</summary>
     [ObservableProperty]
     private bool _autoPlayOnDriveArrival;
+
+    /// <summary>文件浏览器中是否为文件显示缩略图。</summary>
+    [ObservableProperty]
+    private bool _showFileThumbnails;
 
     /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
     [ObservableProperty]
@@ -393,6 +398,15 @@ public partial class SettingsViewModel : ObservableObject
 
         SettingsStore.Current.AutoPlayOnDriveArrival = value;
         SettingsStore.NotifyGeneral();
+    }
+
+    partial void OnShowFileThumbnailsChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.ShowFileThumbnails = value;
+        SettingsStore.NotifyThumbnail();
     }
 
     partial void OnAutoPlayToastDurationSecondsChanged(double value)
@@ -644,6 +658,7 @@ public partial class SettingsViewModel : ObservableObject
         ShowToastOnArrival = defaults.ShowToastOnDriveArrival;
         PresenterToastEnabled = defaults.PresenterToastEnabled;
         AutoPlayOnDriveArrival = defaults.AutoPlayOnDriveArrival;
+        ShowFileThumbnails = defaults.ShowFileThumbnails;
         AutoPlayToastDurationSeconds = defaults.AutoPlayToastDurationSeconds;
         PresenterToastDurationSeconds = defaults.PresenterToastDurationSeconds;
         TrayClickIndex = (int)defaults.TrayClickAction;
@@ -673,6 +688,7 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.NotifyBehavior();
         SettingsStore.NotifyToast();
         SettingsStore.NotifyZOrder();
+        SettingsStore.NotifyThumbnail();
     }
 
     private void SelectBackdrop(BackdropKind kind)

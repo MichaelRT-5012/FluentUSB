@@ -427,11 +427,13 @@
         <DataTemplate DataType="models:FileEntry" x:DataType="models:FileEntry">
             <Border Classes="FileRow" Classes.selected="{Binding IsSelected}"
                     DataContextChanged="OnRowDataContextChanged"
+                    AttachedToVisualTree="OnRowAttachedToVisualTree"
+                    DetachedFromVisualTree="OnRowDetachedFromVisualTree"
                     PointerPressed="OnRowPressed"
                     PointerMoved="OnRowPointerMoved"
                     PointerReleased="OnRowPointerReleased"
                     PointerCaptureLost="OnRowPointerCaptureLost">
-                <Grid Height="38" Margin="16,0" ColumnDefinitions="32,*">
+                <Grid Height="44" Margin="16,0" ColumnDefinitions="32,*">
                     <CheckBox Grid.Column="0" Classes="RowCheck"
                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
                               Click="OnRowCheckClick"
@@ -444,8 +446,18 @@
                             <ColumnDefinition Width="{Binding $parent[Window].((vm:FileExplorerViewModel)DataContext).SizeColumnWidth}"/>
                         </Grid.ColumnDefinitions>
                         <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding IconGlyph}" Classes="ItemIcon"
-                                       Classes.folder="{Binding IsDirectory}"/>
+                            <!-- 有缩略图时显示缩略图，否则回退到按类型区分的图标 -->
+                            <Panel Width="28" Height="28" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding IconGlyph}" Classes="ItemIcon"
+                                           Classes.folder="{Binding IsDirectory}"
+                                           HorizontalAlignment="Center"
+                                           IsVisible="{Binding !HasThumbnail}"/>
+                                <Border CornerRadius="3" ClipToBounds="True"
+                                        Background="{DynamicResource ControlFillColorSecondaryBrush}"
+                                        IsVisible="{Binding HasThumbnail}">
+                                    <Image Source="{Binding Thumbnail}" Stretch="Uniform"/>
+                                </Border>
+                            </Panel>
                             <TextBlock Grid.Column="1" Text="{Binding Name}"
                                        Margin="10,0,8,0" Classes="NameText"/>
                         </Grid>

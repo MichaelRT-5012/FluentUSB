@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -118,6 +119,11 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private readonly FileExplorerViewModel _viewModel;
     private DispatcherTimer? _rowTimer;
 
+    // 缩略图请求跟踪：按行容器记录当前文件，并按文件统计仍在视野中的行数，
+    // 行滚出视野或复用给其它文件时取消请求，避免快速滚动把队列塞满旧请求
+    private readonly ConditionalWeakTable<Control, FileEntry> _rowThumbnailEntries = new();
+    private readonly Dictionary<FileEntry, int> _visibleThumbnailRefs = new();
+
     // 触屏长按/拖出：窗口级指针跟踪。长按达到阈值后捕获指针，
     // 此时移动开始拖出文件，松手则弹出菜单。
     private DispatcherTimer? _holdTimer;
@@ -197,6 +203,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         _viewModel.Rebuilt += OnListRebuilt;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.UserMessage += OnViewModelUserMessage;
+        SettingsStore.ThumbnailChanged += OnThumbnailSettingChanged;
 
         // 触屏长按需要看到被 ScrollViewer 处理掉的移动/抬起，因此在窗口隧道阶段跟踪
         AddHandler(PointerMovedEvent, OnHoldPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -274,6 +281,9 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             _viewModel.Rebuilt -= OnListRebuilt;
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
             _viewModel.UserMessage -= OnViewModelUserMessage;
+            SettingsStore.ThumbnailChanged -= OnThumbnailSettingChanged;
+            _visibleThumbnailRefs.Clear();
+            _viewModel.Dispose();
             SortPopup.IsOpen = false;
             ViewPopup.IsOpen = false;
             RowMenuPopup.IsOpen = false;
@@ -1942,6 +1952,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         control.Transitions = null;
 
+        // 只为真正生成出来的文件行请求缩略图，未滚动到的行不会进入队列
+        if (control.DataContext is FileEntry entry)
+            TrackRowThumbnail(control, entry);
+        else if (_rowThumbnailEntries.TryGetValue(control, out var previous))
+            ReleaseRowThumbnail(control, previous);
+
         // 本次展开新增的行：容器一生成就保持隐藏，等布局完成后再错峰落位
         if (_pendingReveal is { } pending
             && control.DataContext is { } data
@@ -1954,6 +1970,78 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         control.Opacity = 1;
         control.RenderTransform = RowShownTransform;
+    }
+
+    private void OnRowAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is Control { DataContext: FileEntry entry } control)
+            TrackRowThumbnail(control, entry);
+    }
+
+    private void OnRowDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is Control control
+            && _rowThumbnailEntries.TryGetValue(control, out var entry))
+        {
+            ReleaseRowThumbnail(control, entry);
+        }
+    }
+
+    private void TrackRowThumbnail(Control control, FileEntry entry)
+    {
+        if (_rowThumbnailEntries.TryGetValue(control, out var previous))
+        {
+            if (ReferenceEquals(previous, entry))
+            {
+                // 重新开启缩略图或行重新挂载：仍然尝试请求（由 VM 去重）
+                _viewModel.RequestThumbnail(entry);
+                return;
+            }
+
+            ReleaseRowThumbnail(control, previous);
+        }
+
+        _rowThumbnailEntries.Remove(control);
+        _rowThumbnailEntries.Add(control, entry);
+
+        _visibleThumbnailRefs.TryGetValue(entry, out var count);
+        _visibleThumbnailRefs[entry] = count + 1;
+        _viewModel.RequestThumbnail(entry);
+    }
+
+    private void ReleaseRowThumbnail(Control control, FileEntry entry)
+    {
+        _rowThumbnailEntries.Remove(control);
+
+        if (!_visibleThumbnailRefs.TryGetValue(entry, out var count))
+            return;
+
+        if (count <= 1)
+        {
+            _visibleThumbnailRefs.Remove(entry);
+            _viewModel.CancelThumbnail(entry);
+        }
+        else
+        {
+            _visibleThumbnailRefs[entry] = count - 1;
+        }
+    }
+
+    /// <summary>设置页切换缩略图开关：关闭时清空，重新开启时只为当前已生成的行补请求。</summary>
+    private void OnThumbnailSettingChanged()
+    {
+        _viewModel.OnThumbnailSettingChanged();
+        if (!SettingsStore.Current.ShowFileThumbnails)
+            return;
+
+        foreach (var control in this.GetVisualDescendants())
+        {
+            if (control is Border { DataContext: FileEntry entry } border
+                && border.Classes.Contains("FileRow"))
+            {
+                TrackRowThumbnail(border, entry);
+            }
+        }
     }
 
     private static bool IsAnimatedRow(Control control) =>

@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace FluentUSB.Models;
@@ -68,6 +69,22 @@ public sealed partial class FileEntry : FileListItem
 
     /// <summary>Segoe Fluent Icons 图标码位，按文件类别区分。</summary>
     public string IconGlyph { get; }
+
+    /// <summary>Shell 提取到的缩略图；为空时列表回退显示 <see cref="IconGlyph"/>。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasThumbnail))]
+    private Bitmap? _thumbnail;
+
+    public bool HasThumbnail => Thumbnail is not null;
+
+    /// <summary>是否已经请求过缩略图，避免虚拟化行复用或刷新时重复排队。</summary>
+    internal bool ThumbnailRequested { get; set; }
+
+    /// <summary>已尝试提取的次数（含自动重试），用于限制失败重试次数。</summary>
+    internal int ThumbnailAttempts { get; set; }
+
+    /// <summary>请求代次：取消或重新请求后递增，旧回调与旧重试定时器据此失效。</summary>
+    internal int ThumbnailGeneration { get; set; }
 
     /// <summary>是否被选中（供复制/删除等命令使用）。</summary>
     [ObservableProperty]

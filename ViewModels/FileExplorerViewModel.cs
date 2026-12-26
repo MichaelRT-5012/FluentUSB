@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentUSB.Models;
@@ -48,6 +49,15 @@ public partial class FileExplorerViewModel : ObservableObject
     private static readonly string[] DateGroupOrder = ["今天", "昨天", "本周", "本月", "今年", "更早"];
     private static readonly string[] SizeGroupOrder = ["文件夹", "空", "小", "中", "大", "超大"];
 
+    // 这些类型基本不会有 Shell 缩略图，直接保留图标，避免占用提取队列
+    private static readonly HashSet<string> NonThumbnailExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".exe", ".dll", ".sys", ".msi", ".lnk", ".url", ".bat", ".cmd", ".ps1", ".txt", ".md",
+        ".log", ".ini", ".cfg", ".json", ".xml", ".yaml", ".yml", ".reg",
+    };
+
+    private const int MaxThumbnailAttempts = 3;
+
     private List<FileEntry> _entries = [];
     private readonly List<FileEntry> _displayEntries = [];
     private readonly Comparer<FileEntry> _entryComparer;
@@ -56,6 +66,7 @@ public partial class FileExplorerViewModel : ObservableObject
     private readonly HashSet<string> _selectedPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Stack<string> _backHistory = new();
     private readonly List<string> _clipboardPaths = [];
+    private readonly ShellThumbnailService _thumbnails = new();
 
     private string _currentPath;
     private bool _clipboardIsCut;
@@ -384,6 +395,9 @@ public partial class FileExplorerViewModel : ObservableObject
         var path = _currentPath;
         var showHidden = ShowHiddenFiles;
 
+        // 切换目录后旧目录的缩略图请求不再有意义，先丢弃排队中的请求
+        _thumbnails.CancelPending();
+
         List<FileEntry> entries;
         var failed = false;
 
@@ -417,6 +431,92 @@ public partial class FileExplorerViewModel : ObservableObject
         Rebuild(kind);
         RaiseCommandStates();
     }
+
+    /// <summary>为实际生成的文件行请求缩略图（仅文件、非示例盘、设置开启时）。</summary>
+    public void RequestThumbnail(FileEntry entry)
+    {
+        if (!SettingsStore.Current.ShowFileThumbnails || Drive.IsDemo)
+            return;
+
+        if (entry.IsDirectory || entry.HasThumbnail || entry.ThumbnailRequested)
+            return;
+
+        if (NonThumbnailExtensions.Contains(Path.GetExtension(entry.Path)))
+            return;
+
+        entry.ThumbnailRequested = true;
+        entry.ThumbnailAttempts++;
+        var generation = ++entry.ThumbnailGeneration;
+        var attempt = entry.ThumbnailAttempts;
+
+        _thumbnails.Request(entry.Path, entry.Modified.Ticks, entry.Size, bitmap =>
+        {
+            // 请求已取消或已重新发起，丢弃旧结果
+            if (generation != entry.ThumbnailGeneration)
+                return;
+
+            if (!SettingsStore.Current.ShowFileThumbnails)
+                return;
+
+            if (bitmap is not null)
+            {
+                entry.Thumbnail = bitmap;
+                return;
+            }
+
+            // 提取失败可能只是 Shell 暂时忙碌或文件正被占用：允许之后重新请求，并自动重试有限次数
+            entry.ThumbnailRequested = false;
+            if (attempt < MaxThumbnailAttempts)
+                ScheduleThumbnailRetry(entry, generation, attempt);
+        });
+    }
+
+    /// <summary>取消某个文件尚未完成的缩略图请求（行滚出视野或复用到其它文件时调用）。</summary>
+    public void CancelThumbnail(FileEntry entry)
+    {
+        if (entry.HasThumbnail)
+            return;
+
+        entry.ThumbnailGeneration++;
+        entry.ThumbnailRequested = false;
+        _thumbnails.Cancel(entry.Path, entry.Modified.Ticks, entry.Size);
+    }
+
+    private void ScheduleThumbnailRetry(FileEntry entry, int generation, int attempt)
+    {
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (generation != entry.ThumbnailGeneration)
+                return;
+
+            if (!SettingsStore.Current.ShowFileThumbnails || Drive.IsDemo)
+                return;
+
+            if (entry.HasThumbnail || entry.ThumbnailRequested || !_entries.Contains(entry))
+                return;
+
+            RequestThumbnail(entry);
+        }, TimeSpan.FromMilliseconds(600 * attempt));
+    }
+
+    /// <summary>关闭缩略图时清掉当前目录已有的缩略图并丢弃排队请求；重新开启由窗口为可见行补请求。</summary>
+    public void OnThumbnailSettingChanged()
+    {
+        if (SettingsStore.Current.ShowFileThumbnails)
+            return;
+
+        _thumbnails.CancelPending();
+        foreach (var entry in _entries)
+        {
+            entry.ThumbnailGeneration++;
+            entry.ThumbnailRequested = false;
+            entry.ThumbnailAttempts = 0;
+            entry.Thumbnail = null;
+        }
+    }
+
+    /// <summary>窗口关闭时释放缩略图提取线程与缓存。</summary>
+    public void Dispose() => _thumbnails.Dispose();
 
     /// <summary>把当前目录条目的勾选状态同步到跨目录集合。</summary>
     private void SyncSelectionFromCurrentEntries()

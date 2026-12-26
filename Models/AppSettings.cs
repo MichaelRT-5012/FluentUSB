@@ -135,6 +135,9 @@ public sealed class AppSettings
     /// <summary>插入 U 盘时是否自动打开文件浏览器。</summary>
     public bool AutoPlayOnDriveArrival { get; set; }
 
+    /// <summary>文件浏览器中为文件显示缩略图；无法提取时回退为图标。</summary>
+    public bool ShowFileThumbnails { get; set; } = true;
+
     /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
     public double AutoPlayToastDurationSeconds { get; set; } = 5;
 

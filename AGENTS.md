@@ -69,6 +69,7 @@ Services/
   PresenterDeviceCatalog.cs 枚举当前键盘类设备、录入/比较基线
   ToastZOrderKeeper.cs     提示弹窗层级（普通/置顶/UIA）与置顶保持
   UiaAccessService.cs      便携版 UIA 置顶一次性准备（Program Files 副本 + 清单 + 自签证书）
+  ShellThumbnailService.cs Windows Shell 缩略图提取（STA 后台线程、队列、缓存）
 ViewModels/
   MainWindowViewModel.cs   已连接 U 盘列表、空状态、状态文案、示例盘入口
   FileExplorerViewModel.cs 文件浏览、选择、排序/分组、剪贴板、复制移动与拖放
@@ -109,10 +110,10 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 - **翻页笔提示**：默认关闭；首次开启且基线为空时会先弹「录入设备基线」窗口。`UsbDeviceMonitor` 额外注册 HID 设备接口通知，`PresenterDetectionService` 按物理设备（ContainerID）合并复合接口并 700ms 去抖后交给 `PresenterDeviceProbe` 探测；当前只要新增 HID 带键盘集合就视为翻页笔（误报可在弹窗点「这是普通键盘」按型号指纹忽略，或「不再提示此设备」按 ContainerID 加入基线）。`PresenterToastWindow` 与 U 盘弹窗共用绘制方式/背景/浓度/主题/停靠位置，独立停留时长（默认 8 秒，2–30 秒），悬停暂停倒计时；主按钮「打开 PowerPoint」（打开最近使用的演示文稿，没有则启动 `powerpnt.exe`），「更多」里含查看设备信息 / 这是普通键盘 / 不再提示此设备。详见 8.2。
 - **重名文件冲突**：文件浏览器粘贴、拖入（复制/移动）执行前会递归比对目标位置：目标不存在直接传输；两边都是文件夹则合并（不算冲突项，目标独有的文件保留）；其余同名情况记为冲突项。有冲突时先收起进度浮层，显示应用内模态浮层（标题按文件/文件夹/项目计数），提供「全部替换 / 全部跳过 / 全部并存」与逐项单选（替换 / 跳过 / 并存，默认并存），可勾选「对剩余项都这样」把当前选择同步到后面的项；回车确定、Esc 取消，关闭文件窗口会取消挂起的冲突等待。替换会先删除目标（文件夹递归、清只读），跳过不计入进度总量，并存自动改名为 `name (2)` 这类唯一名称。详见 8.1。
 - **提示弹窗层级与 UIA 置顶**：`ToastWindowLevel` 可选普通窗口层级 / 普通置顶 / UIA 置顶；`TopmostRefreshMode` 控制置顶保持（窗口层级变化时（默认，WinEvent `EVENT_OBJECT_REORDER` + 80ms 合并）/ 前台窗口变化时 / 每 200ms / 每 50ms / 关闭），普通窗口层级下该选项禁用。UIA 置顶需要进程持有 UIAccess 令牌：首次选择时弹 `UiaGuideWindow`，确认后以管理员身份执行一次 PowerShell 准备脚本（复制到 `Program Files\FluentUSB`、用 `UpdateResource` 写入 `uiAccess` 清单、创建并信任本机自签证书 `CN=FluentUSB UIA`、签名副本），随后以普通权限重启到已安装副本；之后启动若设置仍是 UIA 置顶且副本存在且不比便携版旧，`Program.Main` 会自动转启副本。没有令牌时回退为普通置顶并在日志记录一次；设置页会显示当前令牌状态与「重新准备」按钮。详见 8.3。
-- **内建文件浏览器**：双击 U 盘或点击主窗口/托盘进入；支持按列排序、拖列宽、按名称/时间/类型/大小分组折叠、虚拟化加载、新建/重命名/删除（回收站）/粘贴、与资源管理器互通的剪贴板和拖放、批量复制到桌面/系统位置/U 盘；示例盘（`--demo` 或主窗口连点 5 次）用于调试。
+- **内建文件浏览器**：双击 U 盘或点击主窗口/托盘进入；支持按列排序、拖列宽、按名称/时间/类型/大小分组折叠、虚拟化加载、新建/重命名/删除（回收站）/粘贴、与资源管理器互通的剪贴板和拖放、批量复制到桌面/系统位置/U 盘；示例盘（`--demo` 或主窗口连点 5 次）用于调试。文件行高 44px，左侧 28×28 区域显示缩略图（`FileEntry.Thumbnail`），提取失败/文件夹/示例盘回退 Fluent 图标；缩略图由 `ShellThumbnailService`（`IShellItemImageFactory` + `SIIGBF_THUMBNAILONLY`，64px 提取，不带 `BIGGERSIZEOK`）在独立 STA 线程提取（带 Win32 消息泵、`THREAD_MODE_BACKGROUND_BEGIN` 后台优先级），只为虚拟化实际生成的行请求；行容器通过 `AttachedToVisualTree`/`DataContextChanged`/`DetachedFromVisualTree` 做引用计数，滚出视野或复用给其它文件时取消请求，快速滚动不会堆积旧请求；只缓存成功结果（上限 512，淘汰不 Dispose），失败时 `ThumbnailRequested` 复位并按 600ms/1200ms 自动重试（最多 3 次尝试），位图在 UI 线程创建；`NonThumbnailExtensions` 中的类型直接保留图标；设置页「通用 → 文件 → 显示文件缩略图」控制（默认开启，`ShowFileThumbnails`）。
 - **安全弹出与托盘浮层**：U 盘托盘图标仅在有设备时出现，点击弹出每台设备一张卡片，底部为「打开 / 弹出」；弹出成功后移除设备节点并发送系统原生 Toast，同时收起对应提示窗与文件窗口。
 - **启动与引导**：`StartupService` 管理开机自启；首次启动（无设置文件且无参数）自动弹出 OOBE 五步向导（欢迎 / 启动设置 / 外观与主题 / 悬浮窗层级 / 插入弹窗）；设置「通用」或 `--oobe` 可重新运行引导；可配置启动时是否显示主窗口、主窗口打开位置、插入时是否显示提示、自动播放 U 盘、翻页笔提示、提示弹窗层级与置顶保持、托盘单击行为。
-- **设置页**：「背景效果」默认收起，点击标题行展开；行内说明保持一句话；通用页含开机自启、启动行为、主窗口打开位置、自动播放、重新运行引导、翻页笔提示（开关 / 设备基线 / 当前键盘类设备列表）、托盘单击行为、悬浮窗层级（窗口层级 / 置顶保持）；弹窗页含翻页笔提示时长；关于页应用卡片连点 5 次显示构建时间。
+- **设置页**：「背景效果」默认收起，点击标题行展开；行内说明保持一句话；通用页含开机自启、启动行为、主窗口打开位置、自动播放、显示文件缩略图、重新运行引导、翻页笔提示（开关 / 设备基线 / 当前键盘类设备列表）、托盘单击行为、悬浮窗层级（窗口层级 / 置顶保持）；弹窗页含翻页笔提示时长；关于页应用卡片连点 5 次显示构建时间。
 
 ---
 
@@ -179,6 +180,7 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 10. **翻页笔识别会命中所有新增键盘类 HID**：当前判定条件是「带键盘集合的新增 HID 即视为翻页笔」，误报通过弹窗「这是普通键盘」（按型号指纹忽略）或「不再提示此设备」（按 ContainerID 入基线）纠正；HID 设备通知注册失败只会让翻页笔识别不可用，不影响 U 盘监听。
 11. **冲突浮层必须能被取消**：`PromptConflictsAsync` 会一直等待用户选择；文件窗口关闭时调用 `CancelConflictPrompt()` 释放等待，新增关闭路径时不要漏掉，否则后台传输任务会一直挂着。
 12. **文件传输统一走计划流程**：新增粘贴/拖入入口时统一走 `BuildTransferPlan` →（有冲突则 `PromptConflictsAsync`）→ `ExecuteTransferPlan`（均在 `FileExplorerViewModel.Transfer.cs`），不要绕过冲突比对直接复制/移动。
+13. **缩略图只为实际生成的行加载**：在文件行模板的 `DataContextChanged`/`AttachedToVisualTree` 里调用 `RequestThumbnail`，不要遍历目录预加载全部文件；行容器离开视野或复用到其它文件时经引用计数调用 `CancelThumbnail`，避免队列被旧请求塞满；每个文件浏览器窗口持有独立的 `ShellThumbnailService` 实例（避免多窗口互相 `CancelPending`），窗口关闭时 `Dispose`；Shell 提取线程是 STA 且需要泵消息，结果在 UI 线程创建位图并回调，失败不缓存、由 VM 自动重试有限次数，仍失败则静默回退图标。
 
 ---
 

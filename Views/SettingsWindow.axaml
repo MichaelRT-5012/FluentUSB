@@ -359,6 +359,21 @@
                                     </Grid>
                                 </Border>
 
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <TextBlock Text="&#xEB9F;" Classes="RowIcon"/>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="显示文件缩略图" Classes="RowLabel"/>
+                                            <TextBlock Text="在文件浏览器中为图片、视频等显示缩略图"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding ShowFileThumbnails, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
                                 <Border Classes="SectionDivider"/>
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">

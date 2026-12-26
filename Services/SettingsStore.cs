@@ -47,6 +47,9 @@ internal static class SettingsStore
     /// <summary>提示弹窗的窗口层级或置顶保持方式变化。</summary>
     public static event Action? ZOrderChanged;
 
+    /// <summary>文件浏览器是否显示缩略图变化。</summary>
+    public static event Action? ThumbnailChanged;
+
     public static void Load()
     {
         if (_loaded)
@@ -108,6 +111,12 @@ internal static class SettingsStore
     {
         ScheduleSave();
         ZOrderChanged?.Invoke();
+    }
+
+    public static void NotifyThumbnail()
+    {
+        ScheduleSave();
+        ThumbnailChanged?.Invoke();
     }
 
     /// <summary>不影响当前界面的偏好项（如启动行为），只需落盘。</summary>
