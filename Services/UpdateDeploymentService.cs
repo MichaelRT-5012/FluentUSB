@@ -288,6 +288,38 @@ internal static class UpdateDeploymentService
         }
 
         var oldExe = currentExe + ".old";
+
+        // UIA 置顶模式：更新包本身不带 uiAccess 清单和签名，直接覆盖 Program Files 副本会丢失 UIA 令牌，
+        // 因此改走 UIA 准备脚本，对新 exe 重新写入清单并复用本机证书签名后再安装。
+        var useUiaCopy = SettingsStore.Current.ToastWindowLevel == ToastWindowLevel.UIAccess
+            && (UiaAccessService.IsCurrentInstalledCopy || UiaAccessService.InstalledCopyExists);
+
+        if (useUiaCopy)
+        {
+            var runningInstalledCopy = UiaAccessService.IsCurrentInstalledCopy;
+
+            // 从便携路径运行时先照常更新便携 exe（保持普通未签名版本，带 uiAccess 清单的 exe 不能在非安全目录启动）
+            if (!runningInstalledCopy)
+            {
+                var portableApplied = IsDirectoryWritable(directory)
+                    ? TryApplyDirect(newExePath, currentExe, oldExe, out error)
+                    : TryApplyElevated(newExePath, currentExe, oldExe, out error);
+                if (!portableApplied)
+                    return false;
+            }
+
+            if (!UiaAccessService.InstallSignedCopy(newExePath, out var uiaError))
+            {
+                error = runningInstalledCopy
+                    ? uiaError
+                    : $"当前程序已更新，但 UIA 副本更新失败：{uiaError}";
+                return false;
+            }
+
+            Log.Info($"更新已应用（含 UIA 副本重新签名）：{newExePath} → {UiaAccessService.InstalledExePath}");
+            return true;
+        }
+
         return IsDirectoryWritable(directory)
             ? TryApplyDirect(newExePath, currentExe, oldExe, out error)
             : TryApplyElevated(newExePath, currentExe, oldExe, out error);

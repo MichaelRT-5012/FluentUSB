@@ -1,6 +1,6 @@
 # FluentUSB 项目交接说明
 
-> 更新日期：2026-12-20　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
+> 更新日期：2026-12-26　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
 
 ---
 
@@ -14,7 +14,8 @@ FluentUSB 是一个**常驻托盘的 U 盘助手**，只做 Windows 桌面端，
 4. 内建文件浏览器支持排序/分组/常用文件操作、与资源管理器互通的剪贴板和拖放、批量复制；
 5. 托盘菜单 + 主窗口齿轮都能进入设置，托盘 U 盘图标提供自绘设备浮层（打开 / 弹出）；
 6. 支持开机自启、首次启动 OOBE 引导、安全弹出后发送系统原生 Toast；
-7. 所有外观设置（背景材质、不透明度、主题、弹窗样式）即时生效并持久化。
+7. 所有外观设置（背景材质、不透明度、主题、弹窗样式）即时生效并持久化；
+8. 插入翻页笔时弹出提示（可按设备基线 / 忽略名单过滤），提示弹窗可配置窗口层级（普通 / 置顶 / UIA 置顶）与置顶保持方式。
 
 **视觉目标**：WinUI 3 / Windows 11 的观感，外观语言以 ClassIsland 2.1.0.1 为参照（连体设置卡片、NavigationView 侧栏、DodgerBlue 强调色、错峰入场动画）。
 
@@ -45,6 +46,7 @@ Models/
   UsbDriveInfo.cs          U 盘信息记录
   FileEntry.cs             文件浏览器展示行与分组模型
   UpdateInfo.cs            更新频道、Release/资产/检查结果、当前构建信息
+  PresenterDeviceInfo.cs   翻页笔 / 键盘类 HID 设备信息
 Services/
   UsbDeviceMonitor.cs      隐藏窗口 + WM_DEVICECHANGE 监听插拔
   UsbDriveProbe.cs         盘符探测、USB 总线识别、容量信息
@@ -62,13 +64,21 @@ Services/
   UpdateService.cs         GitHub Releases 检查、频道识别、版本比较、资产选择
   UpdateDeploymentService.cs 更新包下载（多段并行）、校验、自替换部署与启动清理
   Log.cs                   文件日志
+  PresenterDetectionService.cs HID 到达去抖、翻页笔识别与基线/忽略过滤
+  PresenterDeviceProbe.cs  读取 HID 产品信息与按键能力表识别键盘类设备
+  PresenterDeviceCatalog.cs 枚举当前键盘类设备、录入/比较基线
+  ToastZOrderKeeper.cs     提示弹窗层级（普通/置顶/UIA）与置顶保持
+  UiaAccessService.cs      便携版 UIA 置顶一次性准备（Program Files 副本 + 清单 + 自签证书）
 ViewModels/
   MainWindowViewModel.cs   已连接 U 盘列表、空状态、状态文案、示例盘入口
   FileExplorerViewModel.cs 文件浏览、选择、排序/分组、剪贴板、复制移动与拖放
   SettingsViewModel.cs     外观/弹窗/通用设置、背景展开状态、重置
-  OobeViewModel.cs         初次启动引导（四步向导）
+  OobeViewModel.cs         初次启动引导（五步向导）
   UpdateViewModel.cs       更新页状态、频道选项、下载安装与版本彩蛋
   UsbDriveViewModel.cs     单个 U 盘的展示数据
+  FileConflictItem.cs      重名冲突项与处理方式（替换/跳过/并存）
+  FileExplorerViewModel.Transfer.cs 复制/移动计划、重名比对与冲突执行
+  PresenterDeviceItemViewModel.cs 设置页/基线窗中的键盘类设备行
 Views/
   MainWindow.axaml         主窗口（列表 / 空状态 / 系统位置 / 设置入口）
   SettingsWindow.axaml     设置窗口（导航 + 外观 / 通用 / 更新 / 关于）
@@ -79,6 +89,10 @@ Views/
   UsbTrayWindow.axaml      U 盘托盘图标的自绘浮层（打开 / 弹出）
   MessageWindow.axaml      通用说明弹窗
   InstanceConflictWindow.axaml  重复启动提示窗（重启/显示主窗口/打开设置/取消）
+  PresenterToastWindow.axaml 翻页笔插入提示弹窗
+  PresenterBaselineWindow.axaml 录入设备基线窗口
+  UiaGuideWindow.axaml     启用 UIA 置顶的说明/确认窗
+app.uia.manifest          仅在 -p:EnableUIAccess=true 时替换 app.manifest 的 uiAccess 清单
 Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应用分发）
 ```
 
@@ -87,15 +101,18 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 - **单实例**：`Program.cs` 用命名互斥；第二个实例通过命名管道（`InstanceBridge`）通知已有实例，由它弹出「已在运行」窗口（重新启动 / 显示主窗口 / 打开设置 / 取消），随后自身退出，任何情况下都只有一个实例。
 - **重启**：新进程带 `--relaunch <pid>`，先等旧进程退出再接管互斥体，避免出现短暂双开。
 - **窗口生命周期**：`ShutdownMode = OnExplicitShutdown`；关闭主窗口/设置窗只是隐藏或销毁，只有托盘「退出」才结束进程。
-- **启动参数**：`--show` 打开主窗口，`--settings` 打开设置窗口，`--oobe` 打开初次引导，`--demo` 注入示例 U 盘，`--relaunch <pid>` 内部用于重启（排障/自动化用）。
+- **启动参数**：`--show` 打开主窗口，`--settings` 打开设置窗口，`--oobe` 打开初次引导，`--demo` 注入示例 U 盘，`--relaunch <pid>` 内部用于重启，`--uia` 表示当前已是 Program Files 里的 UIA 副本（避免再次转启，排障/自动化用）。
 - **U 盘识别**：除 `DriveType.Removable` 外，还通过存储总线类型识别 USB 固态/硬盘盒（历史坑：只看 Removable 会漏设备）。
 - **插拔监听**：独立 STA 线程 + 隐藏顶层窗口接收 `WM_DEVICECHANGE`；插入后在后台轮询等待挂载完成，再回到 UI 线程发事件。
-- **背景材质**：`BackdropService` 启动时探测系统能力（Solid / Transparent / Blur / Acrylic10 / Acrylic11 / Mica / Mica Alt），不支持的选项在设置页自动禁用并显示原因；常规窗口通过 `App.AppearanceWindows()` 统一刷新，`UsbTrayWindow` 与 `MessageWindow` 直接使用主题资源。
-- **弹窗**：`UsbToastWindow` 支持「卡片式」与「整窗式」两种绘制方式；整窗式窗口 344×92、卡片式 360×108（可见卡片同为 344×92）；独立配置弹窗背景、浓度、停靠角落与停留时长（默认右下角 8 秒，可调 2–30 秒）；多个弹窗用 `SetSlot` 从贴边槽位插入式堆叠，悬停暂停倒计时；入场从左侧滑入，倒计时为 20fps 缩放填充条，并尊重 Windows「显示动画」开关；自动播放成功时切换为「已自动打开」状态并使用独立时长。
+- **背景材质**：`BackdropService` 启动时探测系统能力（Solid / Transparent / Blur / Acrylic10 / Acrylic11 / Mica / Mica Alt），不支持的选项在设置页自动禁用并显示原因；常规窗口通过 `App.AppearanceWindows()` 统一刷新，`UsbTrayWindow` 直接使用主题资源。
+- **弹窗**：`UsbToastWindow` 支持「卡片式」与「整窗式」两种绘制方式；整窗式窗口 344×92、卡片式 360×108（可见卡片同为 344×92）；独立配置弹窗背景、浓度、停靠角落与停留时长（默认右下角 8 秒，可调 2–30 秒）；多个弹窗用 `SetSlot` 从贴边槽位插入式堆叠，悬停暂停倒计时；入场从左侧滑入，倒计时为 20fps 缩放填充条，并尊重 Windows「显示动画」开关；自动播放成功时切换为「已自动打开」状态并使用独立时长。`UsbToastWindow`、`UpdateToastWindow`、`PresenterToastWindow` 都通过 `ToastZOrderKeeper` 应用「悬浮窗层级」（普通 / 普通置顶 / UIA 置顶）与「置顶保持」策略（见 8.3）。
+- **翻页笔提示**：默认关闭；首次开启且基线为空时会先弹「录入设备基线」窗口。`UsbDeviceMonitor` 额外注册 HID 设备接口通知，`PresenterDetectionService` 按物理设备（ContainerID）合并复合接口并 700ms 去抖后交给 `PresenterDeviceProbe` 探测；当前只要新增 HID 带键盘集合就视为翻页笔（误报可在弹窗点「这是普通键盘」按型号指纹忽略，或「不再提示此设备」按 ContainerID 加入基线）。`PresenterToastWindow` 与 U 盘弹窗共用绘制方式/背景/浓度/主题/停靠位置，独立停留时长（默认 8 秒，2–30 秒），悬停暂停倒计时；主按钮「打开 PowerPoint」（打开最近使用的演示文稿，没有则启动 `powerpnt.exe`），「更多」里含查看设备信息 / 这是普通键盘 / 不再提示此设备。详见 8.2。
+- **重名文件冲突**：文件浏览器粘贴、拖入（复制/移动）执行前会递归比对目标位置：目标不存在直接传输；两边都是文件夹则合并（不算冲突项，目标独有的文件保留）；其余同名情况记为冲突项。有冲突时先收起进度浮层，显示应用内模态浮层（标题按文件/文件夹/项目计数），提供「全部替换 / 全部跳过 / 全部并存」与逐项单选（替换 / 跳过 / 并存，默认并存），可勾选「对剩余项都这样」把当前选择同步到后面的项；回车确定、Esc 取消，关闭文件窗口会取消挂起的冲突等待。替换会先删除目标（文件夹递归、清只读），跳过不计入进度总量，并存自动改名为 `name (2)` 这类唯一名称。详见 8.1。
+- **提示弹窗层级与 UIA 置顶**：`ToastWindowLevel` 可选普通窗口层级 / 普通置顶 / UIA 置顶；`TopmostRefreshMode` 控制置顶保持（窗口层级变化时（默认，WinEvent `EVENT_OBJECT_REORDER` + 80ms 合并）/ 前台窗口变化时 / 每 200ms / 每 50ms / 关闭），普通窗口层级下该选项禁用。UIA 置顶需要进程持有 UIAccess 令牌：首次选择时弹 `UiaGuideWindow`，确认后以管理员身份执行一次 PowerShell 准备脚本（复制到 `Program Files\FluentUSB`、用 `UpdateResource` 写入 `uiAccess` 清单、创建并信任本机自签证书 `CN=FluentUSB UIA`、签名副本），随后以普通权限重启到已安装副本；之后启动若设置仍是 UIA 置顶且副本存在且不比便携版旧，`Program.Main` 会自动转启副本。没有令牌时回退为普通置顶并在日志记录一次；设置页会显示当前令牌状态与「重新准备」按钮。详见 8.3。
 - **内建文件浏览器**：双击 U 盘或点击主窗口/托盘进入；支持按列排序、拖列宽、按名称/时间/类型/大小分组折叠、虚拟化加载、新建/重命名/删除（回收站）/粘贴、与资源管理器互通的剪贴板和拖放、批量复制到桌面/系统位置/U 盘；示例盘（`--demo` 或主窗口连点 5 次）用于调试。
 - **安全弹出与托盘浮层**：U 盘托盘图标仅在有设备时出现，点击弹出每台设备一张卡片，底部为「打开 / 弹出」；弹出成功后移除设备节点并发送系统原生 Toast，同时收起对应提示窗与文件窗口。
-- **启动与引导**：`StartupService` 管理开机自启；首次启动（无设置文件且无参数）自动弹出 OOBE 四步引导；设置「通用」或 `--oobe` 可重新运行引导；可配置启动时是否显示主窗口、主窗口打开位置、插入时是否显示提示、自动播放 U 盘与托盘单击行为。
-- **设置页**：「背景效果」默认收起，点击标题行展开；行内说明保持一句话；通用页含开机自启、启动行为、主窗口打开位置、自动播放、重新运行引导、托盘单击行为；关于页应用卡片连点 5 次显示构建时间。
+- **启动与引导**：`StartupService` 管理开机自启；首次启动（无设置文件且无参数）自动弹出 OOBE 五步向导（欢迎 / 启动设置 / 外观与主题 / 悬浮窗层级 / 插入弹窗）；设置「通用」或 `--oobe` 可重新运行引导；可配置启动时是否显示主窗口、主窗口打开位置、插入时是否显示提示、自动播放 U 盘、翻页笔提示、提示弹窗层级与置顶保持、托盘单击行为。
+- **设置页**：「背景效果」默认收起，点击标题行展开；行内说明保持一句话；通用页含开机自启、启动行为、主窗口打开位置、自动播放、重新运行引导、翻页笔提示（开关 / 设备基线 / 当前键盘类设备列表）、托盘单击行为、悬浮窗层级（窗口层级 / 置顶保持）；弹窗页含翻页笔提示时长；关于页应用卡片连点 5 次显示构建时间。
 
 ---
 
@@ -153,10 +170,15 @@ Assets/Fonts/              HarmonyOS Sans SC + LICENSE（许可证要求随应�
 1. **管理员权限会锁 `bin` 目录**：调试一律用普通权限启动，否则构建无法覆盖产物。
 2. **动画必须静默降级**：所有 `Transitions` / 控件查找都包 `try/catch`；未注册动画器的属性直接补间会导致 UI 线程崩溃。
 3. **入场动画必须先复位再挂过渡**：`IntroAnimation` 复位子项前会把 `Transitions` 置空；切页动画必须同步复位，用 `Dispatcher.Post` 晚一帧会先闪现完整内容。
-4. **新增窗口要按需接入外观广播**：使用 `BackdropService` 的窗口需实现 `IAppearanceHost` 并在 `App.AppearanceWindows()` 里返回（`InstanceConflictWindow` 等已接入），否则主题/背景切换不会作用到它；`UsbTrayWindow` 与 `MessageWindow` 目前直接使用主题资源，未接入该机制。
+4. **新增窗口要按需接入外观广播**：使用 `BackdropService` 的窗口需实现 `IAppearanceHost` 并在 `App.AppearanceWindows()` 里返回（`InstanceConflictWindow`、`MessageWindow`、`PresenterToastWindow` 等已接入），否则主题/背景切换不会作用到它；`UsbTrayWindow` 目前直接使用主题资源，未接入该机制。
 5. **设置页导航指示条**依赖 `NavLayer` 与按钮的实际位置（`TranslatePoint`），改布局后要重新验证对齐。
 6. **字体体积**：两个字重约 15.7 MB；如需发布瘦身可做子集化，但注意保留中文常用字。
 7. **参考源码**只用于查阅，已排除编译和版本管理，不要提交进仓库。
+8. **UIA 置顶依赖签名与安全路径**：Windows 只给已签名且位于 Program Files 等安全目录的程序发放 UIAccess 令牌；直接用 `-p:EnableUIAccess=true` 构建出的未签名副本放在普通目录会无法启动，调试与普通发布一律使用 `app.manifest`。没有令牌时 UIA 置顶会回退为普通置顶并记一次 Warn 日志。
+9. **UIA 副本的更新与时间判断**：UIA 置顶模式下自动更新会重新签名并刷新 Program Files 副本（见 7.5）；`Program.Main` 仅当已安装副本的写入时间不早于当前便携 exe 时才转启它，手动替换便携版后若便携 exe 更新，会在设置里提示并需要点「重新准备」刷新 UIA 副本。运行的是 Program Files 副本时，开机自启注册表会同步指向副本路径。
+10. **翻页笔识别会命中所有新增键盘类 HID**：当前判定条件是「带键盘集合的新增 HID 即视为翻页笔」，误报通过弹窗「这是普通键盘」（按型号指纹忽略）或「不再提示此设备」（按 ContainerID 入基线）纠正；HID 设备通知注册失败只会让翻页笔识别不可用，不影响 U 盘监听。
+11. **冲突浮层必须能被取消**：`PromptConflictsAsync` 会一直等待用户选择；文件窗口关闭时调用 `CancelConflictPrompt()` 释放等待，新增关闭路径时不要漏掉，否则后台传输任务会一直挂着。
+12. **文件传输统一走计划流程**：新增粘贴/拖入入口时统一走 `BuildTransferPlan` →（有冲突则 `PromptConflictsAsync`）→ `ExecuteTransferPlan`（均在 `FileExplorerViewModel.Transfer.cs`），不要绕过冲突比对直接复制/移动。
 
 ---
 
@@ -199,6 +221,9 @@ Stop-Process -Name FluentUSB -Force
 - 日志：`%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log`
 - 设置：`%AppData%\FluentUSB\settings.json`
 - 真实设备验证：插入/拔出 U 盘观察弹窗、主窗口列表、托盘菜单。
+- 翻页笔：设置 → 通用 → 开启「插入翻页笔时提示」会先录入基线；插拔翻页笔（或任意键盘类 HID）观察提示窗与日志中的 `HID 诊断：...`。
+- 重名冲突：文件浏览器中拖入/粘贴同名文件，确认浮层可选择替换/跳过/并存，取消后不产生改动。
+- UIA 置顶：普通权限下选择 UIA 置顶会弹引导窗并触发一次 UAC；准备完成后日志出现「已获得 UIA 令牌」；未准备时回退普通置顶并记 Warn。UIA 置顶模式下安装更新会弹一次 UAC 重新签名副本，重启后日志应仍显示已获得 UIA 令牌。
 - SDK 版本：根目录 `global.json` 锁定 .NET 11（`rollForward: latestFeature`），CI 的 `setup-dotnet` 也用 `11.0.x`；升级 SDK 大版本时需同步这三处。
 
 ---
@@ -248,7 +273,7 @@ Stop-Process -Name FluentUSB -Force
 
 - Nightly 之间按标签时间比较（解析失败用 `published_at`），与当前构建则比较 `NightlyTime` / `InstalledAt`。
 - 稳定版 / Beta 按语义版本比较；主体版本相同时，正式版 > 预发布版，预发布段逐段比较，完全相同再用发布时间兜底。
-- 只请求 `per_page=30`，即最近 30 条 release；更早的版本不参与比较与彩蛋判定。
+- 分页拉取 Release：每页 `per_page=100`，沿响应头 `Link` 的 `rel="next"` 继续翻页，最多 20 页（2000 条）；next 地址只接受 `https://api.github.com`。正常只有 1 页时仅消耗 1 次 API 请求。
 - 展示版本：稳定版 / Beta 去掉 `v` 前缀，Nightly 显示完整标签。
 
 ### 7.3 更新页状态与两个彩蛋
@@ -288,6 +313,7 @@ Stop-Process -Name FluentUSB -Force
 - 目录可写：把正在运行的 exe 改名为 `<exe>.old`（Windows 允许重命名运行中的 exe）→ 复制新 exe 到原路径；复制失败自动把 `.old` 改回来。
 - 目录不可写（如 Program Files）：写一个临时 PowerShell 脚本，`runas` 提权后执行同样的改名 + 复制，等待进程退出并检查退出码；用户取消 UAC 会提示“已取消管理员授权”。
 - 安装完成后状态变为「更新已就绪」，出现「重启并应用」；点击调用 `App.RestartApplication()`，沿用 `--relaunch <pid>` 机制拉起新进程并退出当前实例。
+- **UIA 置顶模式**：`ToastWindowLevel == UIAccess` 且当前是已安装副本或已安装副本存在时，更新不走普通替换，而是调用 `UiaAccessService.InstallSignedCopy(newExePath)` 提权执行准备脚本：对下载的新 exe 重新写入 `uiAccess` 清单、复用本机自签证书签名后覆盖安装到 `Program Files\FluentUSB\FluentUSB.exe`。若当前运行的是便携版，则先照常更新便携 exe（保持普通未签名版本），再刷新 UIA 副本；重启时 `Program.Main` 会因副本更新而转启它，UIA 令牌保持有效，无需再手动点「重新准备」。
 - 下次启动 `Program.Main` 调用 `UpdateDeploymentService.CleanupAtStartup()`：删除 `<exe>.old` 与整个 updates 缓存目录（best-effort，失败只记日志）。
 
 错误提示由 `UpdateService.DescribeError` 分类：DNS 解析失败、无法连接（提示可能需要代理）、超时、API 限流（403/429）、5xx、404、其他 HTTP 状态。
@@ -319,9 +345,9 @@ Rename-Item out/win-x64/FluentUSB.exe "FluentUSB-<tag>-win-x64.exe"
    - 稳定版 / Beta 不要传 `BuildChannel` / `BuildTag`，版本完全由 `<Version>` 决定。
    - 删除 pdb，只上传 exe。
 5. **发布后不要改名或删除资产**：老版本客户端按名称匹配；删除当前版本的 release 会让彩蛋一触发。
-6. **Release 正文**会成为更新页的“更新日志摘要”（去掉 Markdown 标题/列表符号，截断到 320 字符），请保持简洁、把重要变更写在前面。
+6. **Release 正文**会成为更新页的“更新日志摘要”（去掉 HTML 标签/注释、Markdown 图片/链接/标题/列表/任务标记等修饰后截断到 320 字符），请保持简洁、把重要变更写在前面。
 7. **草稿 release 不参与检查**；发布前确认已真正 publish。
-8. **频率限制**：匿名 GitHub API 每小时 60 次，只拉最近 30 条 release；不要靠堆积 release 做归档。
+8. **频率限制**：匿名 GitHub API 每小时 60 次；拉取 Release 会分页（每页 100 条、最多 20 页），每个分页都计一次请求，因此不要靠堆积大量 release 做归档。
 9. **安全边界**：目前只做 TLS + GitHub 提供的 SHA-256 + 大小校验，**没有代码签名**；SmartScreen 可能对下载的 exe 报警。若后续加签名，保持文件名约定不变即可。
 
 ### 7.7 本地验证建议
@@ -331,3 +357,124 @@ Rename-Item out/win-x64/FluentUSB.exe "FluentUSB-<tag>-win-x64.exe"
 - 测并行下载：看日志 `更新包已下载：...（N 字节，32 段并行）`；断网/限流时应出现回退单线程的 Warn 日志。
 - 测部署：安装后应出现「重启并应用」，重启后版本号变化、`.old` 被清理；目录不可写时验证 UAC 提权与取消授权的提示。
 - 桌面参数测试时先 `Stop-Process -Name FluentUSB -Force`，避免旧实例锁 bin 或触发单实例。
+
+---
+
+## 8. 本周新增机制（2026-12-22 ~ 12-24）
+
+### 8.1 重名文件冲突处理（2026-12-22，`54c950e`）
+
+相关文件：
+
+| 文件 | 职责 |
+|---|---|
+| `ViewModels/FileConflictItem.cs` | `FileConflictChoice`（KeepBoth / Replace / Skip）与冲突行模型（`DisplayPath`、`IsDirectory`、`Choice`、`ChoiceChanged`） |
+| `ViewModels/FileExplorerViewModel.Transfer.cs` | 传输计划 `BuildTransferPlan`、冲突比对、冲突浮层状态、执行 `ExecuteTransferPlan` |
+| `ViewModels/FileExplorerViewModel.cs` | 粘贴 / 拖入入口统一调用传输流程（约 `RunTransferAsync`） |
+| `Views/FileExplorerWindow.axaml(.cs)` | 应用内冲突浮层、回车/Esc 快捷键、窗口关闭取消等待 |
+
+- **触发入口**：粘贴、拖入（复制与移动/剪切共用同一流程）。开始前先检查目标文件夹存在且可写；随后后台构建传输计划；有冲突时 `EndOperation()` 收起进度浮层，`PromptConflictsAsync` 显示浮层，选择完成后重新显示进度浮层并执行。
+- **计划规则**：
+  - 目标不存在 → 普通节点直接传输；
+  - 源与目标都是文件夹 → 合并节点（`IsMerge`，本身不算冲突项）：递归比对子项，目标中独有的文件保持不动；移动时合并完成后尝试删除已空的源文件夹，复制时同步目录修改时间；
+  - 其余同名情况（文件↔文件、文件↔文件夹、文件夹↔文件）→ 冲突节点，`DisplayPath` 是相对目标目录的路径（嵌套时带父文件夹名，如 `资料\说明.txt`）。
+- **冲突浮层**：标题按冲突项类型显示「有 N 个重名文件 / 重名文件夹 / 重名项目」；顶部快速按钮「全部替换 / 全部跳过 / 全部并存」；逐项列表显示图标 + 路径 + 单选「替换 / 跳过 / 并存」（默认并存）；底部「对剩余项都这样」勾选后，修改某一项会把选择同步到其后所有项；「取消 / 确定」；窗口级 Enter 确定、Esc 取消；窗口关闭时调用 `CancelConflictPrompt()` 释放等待。
+- **执行规则**：
+  - 替换：先 `DeleteDestination`（文件夹递归删除，只读文件先清只读属性）再传输；
+  - 跳过：不传输，且 `ComputeTotals` 不计入总字节/总项目数，进度保持准确；
+  - 并存：`UniqueDestination` 自动生成唯一名称（如 `name (2)`）；同一批中两个同名来源时，后到者也会自动改名并存。
+  - 移动：只有全部源都移走才清空剪贴板；有跳过或失败时保留剪贴板，方便重新粘贴。
+
+### 8.2 翻页笔插入提示与设备基线（2026-12-24，`2c2fbf0`）
+
+相关文件：
+
+| 文件 | 职责 |
+|---|---|
+| `Models/PresenterDeviceInfo.cs` | 翻页笔信息（`Fingerprint`、`DisplayName`、`Manufacturer`、VID/PID、`ContainerId`、`UsagesSummary`、`DetailsText`） |
+| `Services/UsbDeviceMonitor.cs` | 除卷到达外，额外注册 HID 设备接口（GUID `4d1e55b2-f16f-11cf-88cb-001111000030`），`DBT_DEVICEARRIVAL` 时解析 `dbcc_name` 并抛出 `HidInterfaceArrived` |
+| `Services/PresenterDetectionService.cs` | 忽略未开启设置/非 `VID_`+`PID_` 路径；按物理设备合并复合接口、700ms 去抖；基线/忽略过滤与 5 秒重复抑制；在 UI 线程抛出 `PresenterArrived` |
+| `Services/PresenterDeviceProbe.cs` | 打开 HID 接口读取产品/厂商字符串与 `HidP_GetCaps`/`HidP_GetButtonCaps`；按 ContainerID 归并接口；输出 `HID 诊断：...` 日志 |
+| `Services/PresenterDeviceCatalog.cs` | 枚举当前已连接键盘类设备（读注册表 `DeviceClasses`），`RecordBaseline()` 把当前设备的 ContainerID 记为基线 |
+| `Views/PresenterToastWindow.axaml(.cs)` | 翻页笔提示弹窗与快捷操作 |
+| `Views/PresenterBaselineWindow.axaml(.cs)` | 录入基线模态窗（1 秒自动刷新列表，确认后保存基线） |
+| `ViewModels/PresenterDeviceItemViewModel.cs` | 设置页/基线窗中的设备行（名称、VID/PID、基线/忽略状态、标记按钮文案） |
+| `Models/AppSettings.cs` / `Services/SettingsStore.cs` | 新增设置项与清洗规则 |
+| `App.axaml.cs` / `SettingsViewModel` / `OobeViewModel` / `SettingsWindow` / `OobeWindow` | 事件接线、设置页与 OOBE 开关、动作处理 |
+
+设置项：
+
+- `PresenterToastEnabled`：默认 `false`；首次开启且 `PresenterBaseline` 为空时，设置页或 OOBE 会先弹 `PresenterBaselineWindow`，取消则开关自动恢复关闭。
+- `PresenterToastDurationSeconds`：默认 8 秒，范围 2–30 秒，悬停暂停倒计时。
+- `PresenterBaseline`：已存在键盘类设备的 ContainerID 列表；之后只对不在基线里的新增设备提示。设置页可「重新录入基线」。
+- `PresenterIgnoreList`：被标记为普通键盘的设备指纹（`VID_xxxx&PID_xxxx|product|manufacturer` 小写），同型号以后都不提示。
+
+识别与判定：
+
+- `PresenterDeviceProbe.Probe` 只要检测到键盘集合（Generic Desktop 0x01 / Keyboard 0x06）就返回设备信息（`isPresenter = hasKeyboardCollection`）；名称关键词与翻页键数量目前只写入诊断日志。
+- 显示名优先用 HID 产品字符串，没有则 `USB 键盘设备 (VID_xxxx PID_xxxx)`；`ResolveGroupKey` 优先读注册表 `SYSTEM\CurrentControlSet\Enum\HID\<device>\<instance>` 的 `ContainerID`，读不到退回 HID 设备 ID。
+- 基线按 `ContainerId` 匹配，忽略名单按 `Fingerprint` 匹配；同一设备 5 秒内不重复提示。
+
+弹窗行为：
+
+- 同时只保留一个翻页笔提示窗，新提示到达时先 `Dismiss()` 旧窗。
+- 外观复用弹窗设置（绘制方式、弹窗背景、浓度、主题、停靠角落/边距），尺寸为卡片式 360×136 / 整窗式 344×120；入场从左侧滑入 520ms + 淡入，倒计时为 20fps 缩放填充条，尊重 Windows「显示动画」开关；退场淡出 240ms。
+- 操作：主按钮「打开 PowerPoint」（有最近使用的 `.pptx` 就打开它，否则启动 `powerpnt.exe`）；「更多」菜单含「查看设备信息」（`MessageWindow` 显示 `DetailsText`）、「这是普通键盘」（指纹加入忽略名单，提示已标记）、「不再提示此设备」（ContainerID 加入基线，提示已加入）；右上角关闭按钮。
+- 弹窗同样通过 `ToastZOrderKeeper` 应用悬浮窗层级与置顶保持。
+
+设置页与 OOBE：
+
+- 设置 → 通用新增「翻页笔提示」分组：开关、设备基线摘要 + 「重新录入基线」、当前键盘类设备列表（刷新按钮；每项可「标记为键盘 / 取消标记」）。
+- 设置 → 弹窗新增「翻页笔提示时长」滑块。
+- OOBE 变为五步（欢迎 / 启动设置 / 外观与主题 / 悬浮窗层级 / 插入弹窗），最后一步包含「插入翻页笔时提示」开关，首次开启同样引导录入基线。
+
+### 8.3 提示弹窗层级与 UIA 置顶（2026-12-24，`6dfc884`）
+
+相关文件：
+
+| 文件 | 职责 |
+|---|---|
+| `Models/AppSettings.cs` | `ToastWindowLevel`（NormalWindow / Topmost / UIAccess）、`TopmostRefreshMode`（OnZOrderChange / OnForegroundChange / Interval200ms / Interval50ms / Off）、`UiaAdminPrompted` |
+| `Services/ToastZOrderKeeper.cs` | 为提示弹窗设置层级并保持置顶（WinEvent 钩子 / 定时器 / `SetWindowPos`）；检测进程是否持有 UIAccess 令牌 |
+| `Services/UiaAccessService.cs` | 便携版 UIA 副本的一次性准备脚本、已安装副本路径判断、启动副本 |
+| `Program.cs` | 启动时按设置自动转启 Program Files 中的 UIA 副本 |
+| `App.axaml.cs` | `RestartApplicationElevated()`；UIA 副本运行时同步开机自启路径 |
+| `ViewModels/SettingsViewModel.cs` / `Views/SettingsWindow.axaml(.cs)` | 悬浮窗层级设置、UIA 状态/重新准备按钮、首次选择引导 |
+| `ViewModels/OobeViewModel.cs` / `Views/OobeWindow.axaml(.cs)` | OOBE 第四步「悬浮窗层级」与首次选择引导 |
+| `Views/UiaGuideWindow.axaml(.cs)` | 说明 UIA 令牌要求并确认以管理员身份准备重启 |
+| `app.uia.manifest` | 带 `uiAccess="true"` 的清单，仅在 `-p:EnableUIAccess=true` 时替换 `app.manifest` |
+
+层级与置顶保持（`ToastZOrderKeeper`）：
+
+- `UsbToastWindow`、`UpdateToastWindow`、`PresenterToastWindow` 构造时各创建一个 keeper；监听 `SettingsStore.ZOrderChanged` 即时重应用，窗口关闭时释放。
+- `NormalWindow`：不置顶；`Topmost` / `UIAccess`：`window.Topmost = true` 并在打开后 `EnsureTopmost()`（`SetWindowPos(HWND_TOPMOST, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER)`）。
+- 置顶保持方式：
+  - `OnZOrderChange`（默认）：`SetWinEventHook(EVENT_OBJECT_REORDER)`，忽略自身窗口，80ms 合并短时间多次事件；每次重设后 150ms 内忽略后续事件，避免风暴；
+  - `OnForegroundChange`：`EVENT_SYSTEM_FOREGROUND` 钩子，前台窗口变化时在 `DispatcherPriority.Background` 投递 `EnsureTopmost`；
+  - `Interval200ms` / `Interval50ms`：`DispatcherTimer` 周期重设；
+  - `Off`：只在打开/设置变化时置顶一次。
+- UIA 令牌检测：`GetTokenInformation(TokenUIAccess)` 缓存在 `Lazy<bool>`；选择 UIA 置顶但无令牌时仍按普通置顶处理，并只记一次 Warn 日志（设置页状态文案显示「未获得 UIA 令牌（将回退普通置顶）」）。
+
+首次选择 UIA 置顶的流程：
+
+1. 设置页或 OOBE 将层级切到 `UIAccess`，若当前无令牌且 `UiaAdminPrompted == false`，弹 `UiaGuideWindow`；取消则把下拉恢复为原层级。
+2. 确认后写入 `ToastWindowLevel = UIAccess`、`UiaAdminPrompted = true`，`NotifyZOrder()`，调用 `App.RestartApplicationElevated()`。
+3. `UiaAccessService.PrepareAsync()` 以 `runas` 启动隐藏 PowerShell 脚本（`%LocalAppData%\FluentUSB\uia-setup.ps1`，日志 `uia-setup.log`）：
+   - 暂存当前 exe（单文件或多文件输出目录）；
+   - 用 `BeginUpdateResource` / `UpdateResource` 把清单替换为 `uiAccess="true"`（保留单文件包尾部 overlay 数据）；
+   - 创建或复用 `CN=FluentUSB UIA` 代码签名自签证书（`LocalMachine\My`），导入 `LocalMachine\Root` 与 `LocalMachine\TrustedPublisher`；
+   - `Set-AuthenticodeSignature` SHA256 签名暂存 exe；
+   - 旧副本改名为 `.old` 后把新副本安装到 `Program Files\FluentUSB\FluentUSB.exe`。
+4. 准备成功后 `StartInstalledCopy("--relaunch <pid> --uia")` 以普通权限启动副本并关闭当前实例；取消 UAC 或失败时弹「未能完成 UIA 准备」说明，并回退普通置顶。
+5. 后续启动：`Program.Main` 在单实例互斥前加载设置，若未带 `--uia`、层级为 `UIAccess`、已安装副本存在、当前不是副本且副本写入时间不早于当前 exe，则直接转启副本并退出；副本比便携版旧时只记 Warn 并继续从便携路径启动。设置页在 UIA 置顶且无令牌时显示「重新准备」按钮（`RetryUiaPreparationAsync`）。
+6. 运行的是 Program Files 副本且已开启开机自启时，`App.OnFrameworkInitializationCompleted` 会把开机自启注册表同步指向副本路径。
+
+设置页与 OOBE：
+
+- 设置 → 通用新增「悬浮窗层级」分组：「窗口层级」下拉（普通窗口层级 / 普通置顶 / UIA 置顶）+ UIA 状态文案 + 条件显示的「重新准备」按钮；「置顶保持」下拉（窗口层级变化时（推荐）/ 前台窗口变化时 / 每 200ms / 每 50ms（不推荐）/ 关闭），普通窗口层级下整行禁用。
+- OOBE 第四步提供相同的「窗口层级」与「置顶保持」设置。
+
+构建注意：
+
+- 普通调试与发布不要传 `-p:EnableUIAccess=true`；`app.uia.manifest` 仅用于构建带 `uiAccess` 清单的 UIA 版本，且必须签名并放在 Program Files 等安全目录，否则系统会拒绝启动。
+- 自动更新在 UIA 置顶模式下会通过 `UiaAccessService.InstallSignedCopy` 自动重新签名并更新 UIA 副本（见 7.5）；带 `uiAccess` 清单的副本只放在 Program Files，便携路径始终保留普通未签名 exe。若 UIA 准备失败（取消 UAC 等），更新页会提示错误，仍可在设置里点「重新准备」恢复。

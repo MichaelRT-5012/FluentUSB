@@ -216,12 +216,56 @@ public static class FluentUsbManifestPatcher {
             return false;
         }
 
+        var (success, error) = await Task.Run(() =>
+        {
+            var ok = RunSetupScript(sourceExe, out var message);
+            return (ok, message);
+        });
+        if (success)
+            Log.Info($"UIA 版本准备完成：{InstalledExePath}");
+        else
+            Log.Warn($"UIA 版本准备失败：{error}");
+
+        return success;
+    }
+
+    /// <summary>
+    /// 用新的 exe 刷新 Program Files 中的 UIA 副本：重新写入 uiAccess 清单、复用本机证书签名并覆盖安装。
+    /// 会弹一次 UAC；供自动更新在 UIA 置顶模式下保持令牌有效。
+    /// </summary>
+    public static bool InstallSignedCopy(string sourceExePath, out string error)
+    {
+        error = string.Empty;
+
+        if (!File.Exists(sourceExePath))
+        {
+            error = "更新包不存在，无法刷新 UIA 副本";
+            return false;
+        }
+
+        var success = RunSetupScript(sourceExePath, out error);
+        if (success)
+            Log.Info($"UIA 副本已重新签名并更新：{InstalledExePath}");
+        else
+            Log.Warn($"更新 UIA 副本失败：{error}");
+
+        return success;
+    }
+
+    /// <summary>
+    /// 写入并提权运行准备脚本：暂存源 exe、写入 uiAccess 清单、复用/创建自签证书签名，
+    /// 再覆盖安装到 Program Files 中的 UIA 副本路径。会弹一次 UAC。
+    /// </summary>
+    private static bool RunSetupScript(string sourceExe, out string error)
+    {
+        error = string.Empty;
+
         try
         {
             Directory.CreateDirectory(AppDataDirectory);
             var scriptPath = Path.Combine(AppDataDirectory, "uia-setup.ps1");
             var logPath = Path.Combine(AppDataDirectory, "uia-setup.log");
-            await File.WriteAllTextAsync(scriptPath, SetupScript, new UTF8Encoding(true));
+            File.WriteAllText(scriptPath, SetupScript, new UTF8Encoding(true));
             try
             {
                 if (File.Exists(logPath))
@@ -246,40 +290,66 @@ public static class FluentUsbManifestPatcher {
                     WindowStyle = ProcessWindowStyle.Hidden,
                 });
             }
-            catch (System.ComponentModel.Win32Exception ex)
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                Log.Warn($"用户取消或无法以管理员身份准备 UIA 版本：{ex.Message}");
+                error = "已取消管理员授权，UIA 副本未更新";
+                Log.Warn($"用户取消以管理员身份准备 UIA 版本：{ex.Message}");
+                return false;
+            }
+            catch (Exception ex)
+            {
+                error = $"申请管理员权限失败：{ex.Message}";
+                Log.Warn(error);
                 return false;
             }
 
             if (process is null)
+            {
+                error = "无法启动 UIA 准备进程";
                 return false;
-
-            await Task.Run(() => process.WaitForExit());
-            var exitCode = process.ExitCode;
-            process.Dispose();
-
-            var logTail = string.Empty;
-            try
-            {
-                if (File.Exists(logPath))
-                    logTail = string.Join(" | ", File.ReadAllLines(logPath).TakeLast(6));
-            }
-            catch (Exception)
-            {
-                // 日志读取失败不影响结果判断
             }
 
-            var success = exitCode == 0 && InstalledCopyExists;
-            if (success)
-                Log.Info($"UIA 版本准备完成：{InstalledExePath}");
-            else
-                Log.Warn($"UIA 版本准备失败（退出码 {exitCode}）：{logTail}");
+            using (process)
+            {
+                if (!process.WaitForExit(120_000))
+                {
+                    try
+                    {
+                        process.Kill();
+                    }
+                    catch (Exception)
+                    {
+                        // 进程可能刚好退出
+                    }
 
-            return success;
+                    error = "UIA 版本准备超时";
+                    return false;
+                }
+
+                var exitCode = process.ExitCode;
+                var logTail = string.Empty;
+                try
+                {
+                    if (File.Exists(logPath))
+                        logTail = string.Join(" | ", File.ReadAllLines(logPath).TakeLast(6));
+                }
+                catch (Exception)
+                {
+                    // 日志读取失败不影响结果判断
+                }
+
+                if (exitCode == 0 && InstalledCopyExists)
+                    return true;
+
+                error = string.IsNullOrEmpty(logTail)
+                    ? $"UIA 版本准备失败（退出码 {exitCode}）"
+                    : $"UIA 版本准备失败（退出码 {exitCode}）：{logTail}";
+                return false;
+            }
         }
         catch (Exception ex)
         {
+            error = $"UIA 版本准备异常：{ex.Message}";
             Log.Error("UIA 版本准备异常", ex);
             return false;
         }
