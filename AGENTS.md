@@ -442,7 +442,7 @@ Rename-Item out/win-x64/FluentUSB.exe "FluentUSB-<tag>-win-x64.exe"
 | `Services/ToastZOrderKeeper.cs` | 为提示弹窗设置层级并保持置顶（WinEvent 钩子 / 定时器 / `SetWindowPos`）；检测进程是否持有 UIAccess 令牌 |
 | `Services/UiaAccessService.cs` | 便携版 UIA 副本的一次性准备脚本、已安装副本路径判断、启动副本 |
 | `Program.cs` | 启动时按设置自动转启 Program Files 中的 UIA 副本 |
-| `App.axaml.cs` | `RestartApplicationElevated()`；UIA 副本运行时同步开机自启路径 |
+| `App.axaml.cs` | `RestartApplicationElevatedAsync()`；UIA 副本运行时同步开机自启路径 |
 | `ViewModels/SettingsViewModel.cs` / `Views/SettingsWindow.axaml(.cs)` | 悬浮窗层级设置、UIA 状态/重新准备按钮、首次选择引导 |
 | `ViewModels/OobeViewModel.cs` / `Views/OobeWindow.axaml(.cs)` | OOBE 第四步「悬浮窗层级」与首次选择引导 |
 | `Views/UiaGuideWindow.axaml(.cs)` | 说明 UIA 令牌要求并确认以管理员身份准备重启 |
@@ -461,8 +461,8 @@ Rename-Item out/win-x64/FluentUSB.exe "FluentUSB-<tag>-win-x64.exe"
 
 首次选择 UIA 置顶的流程：
 
-1. 设置页或 OOBE 将层级切到 `UIAccess`，若当前无令牌且 `UiaAdminPrompted == false`，弹 `UiaGuideWindow`；取消则把下拉恢复为原层级。
-2. 确认后写入 `ToastWindowLevel = UIAccess`、`UiaAdminPrompted = true`，`NotifyZOrder()`，调用 `App.RestartApplicationElevated()`。
+1. 设置页或 OOBE 将层级切到 `UIAccess`，只要当前无令牌就弹 `UiaGuideWindow`；取消则把下拉恢复为原层级。
+2. 确认后调用 `App.RestartApplicationElevatedAsync()`：仅当 `PrepareAsync` 成功且成功启动 UIA 副本时才写入 `ToastWindowLevel = UIAccess`、`UiaAdminPrompted = true`、`NotifyZOrder()` 并 `SaveNow()`；取消 UAC 或启动失败保持原设置不变并恢复下拉，下次选择 UIA 置顶会重新进入引导。
 3. `UiaAccessService.PrepareAsync()` 以 `runas` 启动隐藏 PowerShell 脚本（`%LocalAppData%\FluentUSB\uia-setup.ps1`，日志 `uia-setup.log`）：
    - 暂存当前 exe（单文件或多文件输出目录）；
    - 用 `BeginUpdateResource` / `UpdateResource` 把清单替换为 `uiAccess="true"`（保留单文件包尾部 overlay 数据）；
