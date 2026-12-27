@@ -172,7 +172,7 @@ public sealed class AppSettings
     /// <summary>置顶保持（自动重新抢占层级）的触发方式。</summary>
     public TopmostRefreshMode TopmostRefreshMode { get; set; } = TopmostRefreshMode.OnZOrderChange;
 
-    /// <summary>是否已经引导过用户以管理员身份重启获取 UIA 令牌（只引导一次）。</summary>
+    /// <summary>是否已经成功完成过 UIA 引导（准备失败或取消时保持为 false，便于重新引导）。</summary>
     public bool UiaAdminPrompted { get; set; }
 
     /// <summary>单击托盘图标时执行的操作（右键菜单不受影响）。</summary>

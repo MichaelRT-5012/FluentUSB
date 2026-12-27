@@ -479,8 +479,7 @@ public partial class SettingsViewModel : ObservableObject
 
         var level = (ToastWindowLevel)value;
         if (level == ToastWindowLevel.UIAccess
-            && !ToastZOrderKeeper.HasUIAccessToken
-            && !SettingsStore.Current.UiaAdminPrompted)
+            && !ToastZOrderKeeper.HasUIAccessToken)
         {
             _ = ConfirmUiaAsync();
             return;
@@ -494,17 +493,25 @@ public partial class SettingsViewModel : ObservableObject
         var confirmed = UiaGuideRequested is not null && await UiaGuideRequested();
         if (!confirmed)
         {
-            _synchronizing = true;
-            WindowLevelIndex = (int)SettingsStore.Current.ToastWindowLevel;
-            _synchronizing = false;
+            SyncWindowLevelIndex();
             return;
         }
 
-        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
-        SettingsStore.Current.UiaAdminPrompted = true;
-        SettingsStore.NotifyZOrder();
-        NotifyUiaState();
-        (Application.Current as App)?.RestartApplicationElevated();
+        var app = Application.Current as App;
+        var restarted = app is not null && await app.RestartApplicationElevatedAsync();
+        if (!restarted)
+        {
+            // 取消 UAC 或准备失败：恢复界面层级，设置保持原值，下次选择 UIA 置顶会重新进入引导
+            SyncWindowLevelIndex();
+            NotifyUiaState();
+        }
+    }
+
+    private void SyncWindowLevelIndex()
+    {
+        _synchronizing = true;
+        WindowLevelIndex = (int)SettingsStore.Current.ToastWindowLevel;
+        _synchronizing = false;
     }
 
     private void ApplyWindowLevel(ToastWindowLevel level)
@@ -520,11 +527,12 @@ public partial class SettingsViewModel : ObservableObject
         if (UiaGuideRequested is null || !await UiaGuideRequested())
             return;
 
-        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
-        SettingsStore.Current.UiaAdminPrompted = true;
-        SettingsStore.NotifyZOrder();
-        NotifyUiaState();
-        (Application.Current as App)?.RestartApplicationElevated();
+        var app = Application.Current as App;
+        if (app is null || !await app.RestartApplicationElevatedAsync())
+        {
+            SyncWindowLevelIndex();
+            NotifyUiaState();
+        }
     }
 
     private void NotifyUiaState()

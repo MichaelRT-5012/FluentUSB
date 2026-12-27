@@ -327,8 +327,7 @@ public partial class OobeViewModel : ObservableObject
 
         var level = (ToastWindowLevel)value;
         if (level == ToastWindowLevel.UIAccess
-            && !ToastZOrderKeeper.HasUIAccessToken
-            && !SettingsStore.Current.UiaAdminPrompted)
+            && !ToastZOrderKeeper.HasUIAccessToken)
         {
             _ = ConfirmUiaAsync();
             return;
@@ -342,29 +341,39 @@ public partial class OobeViewModel : ObservableObject
         var confirmed = UiaGuideRequested is not null && await UiaGuideRequested();
         if (!confirmed)
         {
-            _synchronizing = true;
-            WindowLevelIndex = (int)SettingsStore.Current.ToastWindowLevel;
-            _synchronizing = false;
+            SyncWindowLevelIndex();
             return;
         }
 
-        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
-        SettingsStore.Current.UiaAdminPrompted = true;
-        SettingsStore.NotifyZOrder();
+        var app = Application.Current as App;
+        var restarted = app is not null && await app.RestartApplicationElevatedAsync();
+        if (!restarted)
+        {
+            // 取消 UAC 或准备失败：恢复界面层级，设置保持原值，下次选择 UIA 置顶会重新进入引导
+            SyncWindowLevelIndex();
+            NotifyWindowLevelState();
+        }
+    }
+
+    private void SyncWindowLevelIndex()
+    {
+        _synchronizing = true;
+        WindowLevelIndex = (int)SettingsStore.Current.ToastWindowLevel;
+        _synchronizing = false;
+    }
+
+    private void NotifyWindowLevelState()
+    {
         OnPropertyChanged(nameof(IsTopmostRefreshEnabled));
         OnPropertyChanged(nameof(UiaStatusVisible));
         OnPropertyChanged(nameof(UiaStatusText));
-
-        (Application.Current as App)?.RestartApplicationElevated();
     }
 
     private void ApplyWindowLevel(ToastWindowLevel level)
     {
         SettingsStore.Current.ToastWindowLevel = level;
         SettingsStore.NotifyZOrder();
-        OnPropertyChanged(nameof(IsTopmostRefreshEnabled));
-        OnPropertyChanged(nameof(UiaStatusVisible));
-        OnPropertyChanged(nameof(UiaStatusText));
+        NotifyWindowLevelState();
     }
 
     partial void OnTopmostRefreshIndexChanged(int value)

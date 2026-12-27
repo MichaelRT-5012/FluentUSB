@@ -632,20 +632,33 @@ public partial class App : Application
     /// <summary>
     /// 首次开启 UIA 置顶时执行一次管理员准备：复制到 Program Files、写入 uiAccess 清单、
     /// 生成本机自签名证书并签名，然后以普通权限重启到已签名的 UIA 副本；之后不再要求管理员权限。
+    /// 只有准备成功且成功启动副本时才写入 UIA 置顶设置，取消或失败保持原设置不变。
     /// </summary>
-    internal async void RestartApplicationElevated()
+    internal async Task<bool> RestartApplicationElevatedAsync()
     {
         var prepared = await UiaAccessService.PrepareAsync();
         if (!prepared)
         {
-            ShowInfo("未能完成 UIA 准备", "已取消管理员授权或准备失败，UIA 置顶将回退为普通置顶。可以稍后在设置中重新选择 UIA 置顶再试。");
-            return;
+            ShowInfo("未能完成 UIA 准备", "已取消管理员授权或准备失败，UIA 置顶将保持原设置。可以稍后在设置中重新选择 UIA 置顶再试。");
+            return false;
         }
+
+        var previousLevel = SettingsStore.Current.ToastWindowLevel;
+        var previousPrompted = SettingsStore.Current.UiaAdminPrompted;
+
+        // 先写入 UIA 设置再启动副本，保证新实例读到 UIA 置顶层级
+        SettingsStore.Current.ToastWindowLevel = ToastWindowLevel.UIAccess;
+        SettingsStore.Current.UiaAdminPrompted = true;
+        SettingsStore.NotifyZOrder();
 
         if (!UiaAccessService.StartInstalledCopy($"--relaunch {Environment.ProcessId} --uia"))
         {
-            ShowInfo("未能启动 UIA 版本", "UIA 版本已准备好，但启动失败，当前仍使用普通置顶。");
-            return;
+            // 启动失败：回滚设置，避免停留在没有令牌的 UIA 置顶状态
+            SettingsStore.Current.ToastWindowLevel = previousLevel;
+            SettingsStore.Current.UiaAdminPrompted = previousPrompted;
+            SettingsStore.NotifyZOrder();
+            ShowInfo("未能启动 UIA 版本", "UIA 版本已准备好，但启动失败，当前仍使用原来的窗口层级。");
+            return false;
         }
 
         SettingsStore.SaveNow();
@@ -658,6 +671,8 @@ public partial class App : Application
                 _mainWindow.AllowRealClose = true;
             desktop.Shutdown();
         }
+
+        return true;
     }
 
     /// <summary>
