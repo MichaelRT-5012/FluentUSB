@@ -23,12 +23,22 @@
         <Style Selector="Border#RootCard">
             <Setter Property="Opacity" Value="0"/>
             <Setter Property="RenderTransform" Value="translateY(8px)"/>
+            <Setter Property="BoxShadow" Value="0 12 32 -8 #66000000"/>
             <Setter Property="Transitions">
                 <Transitions>
                     <DoubleTransition Property="Opacity" Duration="00:00:00.14" Easing="CubicEaseOut"/>
                     <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.18" Easing="CubicEaseOut"/>
                 </Transitions>
             </Setter>
+        </Style>
+        <Style Selector="Window.fx-light Border.TrayDriveCard">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border.TrayDriveCard">
+            <Setter Property="Background" Value="{DynamicResource FxCardBackgroundBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border#RootCard">
+            <Setter Property="BoxShadow" Value="0 12 32 -8 #66000000, 0 0 24 -4 #331E90FF"/>
         </Style>
         <Style Selector="Border#RootCard.Open">
             <Setter Property="Opacity" Value="1"/>
@@ -109,8 +119,7 @@
     <Border x:Name="RootCard" Margin="10" CornerRadius="10"
             Background="{DynamicResource MenuCardBackgroundBrush}"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            BoxShadow="0 12 32 -8 #66000000">
+            BorderThickness="1">
         <Grid RowDefinitions="Auto,Auto,Auto" Margin="14,12,14,12">
 
             <!-- 顶部快捷入口：打开设置中指定的系统文件夹（与主窗口「打开系统位置」效果相同） -->

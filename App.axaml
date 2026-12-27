@@ -60,6 +60,13 @@
                     <SolidColorBrush x:Key="UpdateDangerBrush" Color="#C42B1C" />
                     <!-- 更新页的成功提示（彩蛋二的绿色文字） -->
                     <SolidColorBrush x:Key="UpdateSuccessBrush" Color="#0F7B0F" />
+                    <!-- 视觉效果档位：卡片高光描边与玻璃底色 -->
+                    <LinearGradientBrush x:Key="FxCardStrokeBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+                        <GradientStop Color="#40FFFFFF" Offset="0"/>
+                        <GradientStop Color="#14000000" Offset="0.45"/>
+                        <GradientStop Color="#0F000000" Offset="1"/>
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="FxCardBackgroundBrush" Color="#99FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <!-- 强调色：DodgerBlue（暗色下保持一致，与 ClassIsland 相同） -->
@@ -93,6 +100,13 @@
                     <SolidColorBrush x:Key="UpdateDangerBrush" Color="#FF99A4" />
                     <!-- 更新页的成功提示（彩蛋二的绿色文字） -->
                     <SolidColorBrush x:Key="UpdateSuccessBrush" Color="#6CCB5F" />
+                    <!-- 视觉效果档位：卡片高光描边与玻璃底色 -->
+                    <LinearGradientBrush x:Key="FxCardStrokeBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+                        <GradientStop Color="#2EFFFFFF" Offset="0"/>
+                        <GradientStop Color="#19000000" Offset="0.45"/>
+                        <GradientStop Color="#0F000000" Offset="1"/>
+                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="FxCardBackgroundBrush" Color="#14FFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -204,6 +218,14 @@
         </Style>
         <Style Selector="Slider">
             <Setter Property="MinHeight" Value="32"/>
+        </Style>
+        <!-- 触屏设备：放大开关与下拉的命中区域（视觉尺寸基本不变） -->
+        <Style Selector="Window.fx-touch ToggleSwitch">
+            <Setter Property="MinWidth" Value="48"/>
+            <Setter Property="MinHeight" Value="44"/>
+        </Style>
+        <Style Selector="Window.fx-touch ComboBox">
+            <Setter Property="MinHeight" Value="40"/>
         </Style>
     </Application.Styles>
 

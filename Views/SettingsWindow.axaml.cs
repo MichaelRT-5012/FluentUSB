@@ -38,13 +38,19 @@ public partial class SettingsWindow : Window, IAppearanceHost
 
         // 底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);
+        VisualEffectsService.Attach(this);
 
         NavIndicator.RenderTransform = _indicatorTransform;
         _indicatorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _indicatorTimer.Tick += OnIndicatorTick;
+        ContentScroller.ScrollChanged += (_, _) =>
+            PageHeader.Classes.Set("scrolled", ContentScroller.Offset.Y > 4);
+        SettingsStore.VisualEffectsChanged += OnVisualEffectsChanged;
+        Activated += (_, _) => _viewModel?.RefreshVisualEffectsNote();
         Closed += (_, _) =>
         {
             _indicatorTimer.Stop();
+            SettingsStore.VisualEffectsChanged -= OnVisualEffectsChanged;
             // 设置页关闭后不再留下预览弹窗
             _previewToast?.Dismiss();
         };
@@ -54,6 +60,7 @@ public partial class SettingsWindow : Window, IAppearanceHost
             // 小屏幕下窗口不能超出工作区，否则底部按钮会被裁掉
             Dispatcher.UIThread.Post(FitToScreen, DispatcherPriority.Loaded);
             BackdropService.Apply(this);
+            _viewModel?.RefreshVisualEffectsNote();
             Dispatcher.UIThread.Post(() => MoveIndicatorToCurrent(immediate: true),
                 DispatcherPriority.Loaded);
         };
@@ -63,6 +70,8 @@ public partial class SettingsWindow : Window, IAppearanceHost
     }
 
     public Border? SurfaceHost => Surface;
+
+    private void OnVisualEffectsChanged() => _viewModel?.RefreshVisualEffectsNote();
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
@@ -143,6 +152,19 @@ public partial class SettingsWindow : Window, IAppearanceHost
 
         ContentScroller.Offset = default;
 
+        // 关闭档或系统关闭动画时直接切换，不做交叉过渡
+        if (!VisualEffectsService.AnimationsEnabled
+            || VisualEffectsService.Effective == VisualEffectsLevel.Off)
+        {
+            _sectionHideCts?.Cancel();
+            outgoing.IsVisible = false;
+            outgoing.Opacity = 1;
+            incoming.IsVisible = true;
+            incoming.Opacity = 1;
+            IntroAnimation.Restart(incoming);
+            return;
+        }
+
         // 旧内容短促淡出，而不是瞬间消失
         EnsureFade(outgoing);
         outgoing.Opacity = 0;
@@ -209,9 +231,12 @@ public partial class SettingsWindow : Window, IAppearanceHost
         var center = target.TranslatePoint(new Point(0, target.Bounds.Height / 2), NavLayer)?.Y ?? 0;
         _indicatorTarget = Math.Max(0, center - NavIndicator.Height / 2);
 
-        if (immediate)
+        if (immediate
+            || !VisualEffectsService.AnimationsEnabled
+            || VisualEffectsService.Effective == VisualEffectsLevel.Off)
         {
             _indicatorVelocity = 0;
+            _indicatorTimer.Stop();
             _indicatorTransform.Y = _indicatorTarget;
             return;
         }

@@ -12,6 +12,15 @@
         Title="录入设备基线"
         Background="{DynamicResource WindowSurfaceBrush}">
 
+    <Window.Styles>
+        <Style Selector="Window.fx-light Border.Card">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border.Card">
+            <Setter Property="Background" Value="{DynamicResource FxCardBackgroundBrush}"/>
+        </Style>
+    </Window.Styles>
+
     <Grid RowDefinitions="Auto,*,Auto" Margin="24,20,24,18">
         <StackPanel Spacing="6">
             <TextBlock Text="录入设备基线" FontSize="20" FontWeight="SemiBold"/>
@@ -19,7 +28,7 @@
                        Text="请先拔下所有翻页笔，只保留常用的键盘、鼠标等输入设备，然后点击“录入基线”。之后插入不在基线里的键盘类设备时才会弹出提示。"/>
         </StackPanel>
 
-        <Border Grid.Row="1" Margin="0,14,0,14" CornerRadius="4" Padding="12,8"
+        <Border Grid.Row="1" Classes="Card" Margin="0,14,0,14" CornerRadius="4" Padding="12,8"
                 BorderThickness="1"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">

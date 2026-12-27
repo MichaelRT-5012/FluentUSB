@@ -71,6 +71,7 @@ public partial class PresenterToastWindow : Window, IAppearanceHost
         _zOrderKeeper = new ToastZOrderKeeper(this);
 
         BackdropService.ApplySurface(this);
+        VisualEffectsService.Attach(this);
         _onAction = onAction;
         _animationsEnabled = SystemAnimationsEnabled();
 

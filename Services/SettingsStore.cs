@@ -50,6 +50,9 @@ internal static class SettingsStore
     /// <summary>文件浏览器是否显示缩略图变化。</summary>
     public static event Action? ThumbnailChanged;
 
+    /// <summary>界面视觉效果档位变化（高光/阴影/发光/环境光等）。</summary>
+    public static event Action? VisualEffectsChanged;
+
     public static void Load()
     {
         if (_loaded)
@@ -119,6 +122,12 @@ internal static class SettingsStore
         ThumbnailChanged?.Invoke();
     }
 
+    public static void NotifyVisualEffects()
+    {
+        ScheduleSave();
+        VisualEffectsChanged?.Invoke();
+    }
+
     /// <summary>不影响当前界面的偏好项（如启动行为），只需落盘。</summary>
     public static void NotifyGeneral() => ScheduleSave();
 
@@ -151,6 +160,9 @@ internal static class SettingsStore
 
         if (!Enum.IsDefined(settings.Theme))
             settings.Theme = AppTheme.System;
+
+        if (!Enum.IsDefined(settings.VisualEffects))
+            settings.VisualEffects = VisualEffectsLevel.Standard;
 
         if (!Enum.IsDefined(settings.PopupPosition))
             settings.PopupPosition = PopupCorner.BottomRight;

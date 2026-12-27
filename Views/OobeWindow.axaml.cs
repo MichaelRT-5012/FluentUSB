@@ -33,6 +33,7 @@ public partial class OobeWindow : Window, IAppearanceHost
 
         // 底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);
+        VisualEffectsService.Attach(this);
 
         Opened += (_, _) =>
         {
@@ -118,6 +119,19 @@ public partial class OobeWindow : Window, IAppearanceHost
 
         ContentScroller.Offset = default;
         _stepHideCts?.Cancel();
+
+        // 关闭档或系统关闭动画时直接切换页面
+        if (!VisualEffectsService.AnimationsEnabled
+            || VisualEffectsService.Effective == VisualEffectsLevel.Off)
+        {
+            outgoing.IsVisible = false;
+            ResetPanel(outgoing);
+            incoming.IsVisible = true;
+            ResetPanel(incoming);
+            if (incoming == WelcomeSection)
+                ShowWelcomeAll();
+            return;
+        }
 
         incoming.IsVisible = true;
 
@@ -226,6 +240,13 @@ public partial class OobeWindow : Window, IAppearanceHost
     {
         try
         {
+            if (!VisualEffectsService.AnimationsEnabled
+                || VisualEffectsService.Effective == VisualEffectsLevel.Off)
+            {
+                ShowWelcomeAll();
+                return;
+            }
+
             var items = new (Control Target, string From, string To, int Delay)[]
             {
                 (WelcomeIcon, "scale(0.82)", "scale(1)", 40),

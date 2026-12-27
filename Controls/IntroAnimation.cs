@@ -8,6 +8,8 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
+using FluentUSB.Models;
+using FluentUSB.Services;
 
 namespace FluentUSB.Controls;
 
@@ -31,6 +33,8 @@ public static class IntroAnimation
     // 两个变换只解析一次，避免每次入场都走字符串解析
     private static readonly TransformOperations HiddenTransform =
         TransformOperations.Parse($"translateY({OffsetY}px)");
+    private static readonly TransformOperations HiddenTransformDeluxe =
+        TransformOperations.Parse($"translateY({OffsetY}px) scale(0.985)");
     private static readonly TransformOperations ShownTransform =
         TransformOperations.Parse("translateY(0px)");
 
@@ -79,6 +83,14 @@ public static class IntroAnimation
     {
         try
         {
+            // 关闭档或系统关闭动画时直接显示，不做错峰入场
+            if (!VisualEffectsService.AnimationsEnabled
+                || VisualEffectsService.Effective == VisualEffectsLevel.Off)
+            {
+                ShowAll(panel);
+                return;
+            }
+
             if (Timers.TryGetValue(panel, out var running))
             {
                 running.Stop();
@@ -93,12 +105,16 @@ public static class IntroAnimation
             if (targets.Count == 0)
                 return;
 
+            var hidden = VisualEffectsService.Effective == VisualEffectsLevel.Deluxe
+                ? HiddenTransformDeluxe
+                : HiddenTransform;
+
             foreach (var c in targets)
             {
                 // 先摘掉上一轮的过渡再复位，避免从终态缓慢"倒放"回起点造成闪烁
                 c.Transitions = null;
                 c.Opacity = 0;
-                c.RenderTransform = HiddenTransform;
+                c.RenderTransform = hidden;
                 EnsureTransitions(c);
             }
 

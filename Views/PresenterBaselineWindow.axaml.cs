@@ -16,6 +16,7 @@ public partial class PresenterBaselineWindow : Window
     public PresenterBaselineWindow()
     {
         InitializeComponent();
+        VisualEffectsService.Attach(this);
 
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _refreshTimer.Tick += (_, _) => RefreshDevices();

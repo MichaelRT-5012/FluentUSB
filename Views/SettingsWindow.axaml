@@ -48,6 +48,21 @@
             <Setter Property="Width" Value="20"/>
             <Setter Property="HorizontalAlignment" Value="Center"/>
         </Style>
+        <!-- 图标底板：固定 32×32 保持布局稳定，轻量档起显示强调色底色 -->
+        <Style Selector="Border.RowIconChip">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+        <Style Selector="Window.fx-light Border.RowIconChip">
+            <Setter Property="Background" Value="#1A1E90FF"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border.RowIconChip">
+            <Setter Property="Background" Value="#261E90FF"/>
+        </Style>
 
         <!-- 设置卡片：对齐 FluentAvalonia 的 SettingsExpander（64/16/20/4px） -->
         <Style Selector="Border.RowCard">
@@ -182,6 +197,58 @@
             <Setter Property="FontSize" Value="40"/>
             <Setter Property="Foreground" Value="{DynamicResource SystemControlBackgroundAccentBrush}"/>
         </Style>
+
+        <!-- ===== 视觉效果档位（由 VisualEffectsService 写入窗口类） ===== -->
+        <Style Selector="Window.fx-light Border.RowCard">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-light Button.CardButton">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border.RowCard">
+            <Setter Property="Background" Value="{DynamicResource FxCardBackgroundBrush}"/>
+            <Setter Property="BoxShadow" Value="0 2 8 -2 #14000000"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Button.CardButton">
+            <Setter Property="Background" Value="{DynamicResource FxCardBackgroundBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-hover Border.RowCard">
+            <Setter Property="RenderTransform" Value="translateY(0px)"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.14" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Window.fx-hover Border.RowCard:pointerover">
+            <Setter Property="RenderTransform" Value="translateY(-1px)"/>
+            <Setter Property="BoxShadow" Value="0 6 16 -6 #26000000"/>
+        </Style>
+        <Style Selector="Window.fx-hover Button.CardButton">
+            <Setter Property="RenderTransform" Value="translateY(0px)"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.14" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Window.fx-hover Button.CardButton:pointerover">
+            <Setter Property="RenderTransform" Value="translateY(-1px)"/>
+        </Style>
+        <!-- 导航选中指示条发光 -->
+        <Style Selector="Window.fx-standard Border#NavIndicator">
+            <Setter Property="BoxShadow" Value="0 0 8 0 #991E90FF"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border#NavIndicator">
+            <Setter Property="BoxShadow" Value="0 0 12 0 #CC1E90FF"/>
+        </Style>
+        <!-- 内容滚动后页头浮现分隔线 -->
+        <Style Selector="Window.fx-standard Border#PageHeader.scrolled">
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border#PageHeader.scrolled">
+            <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+        </Style>
     </Window.Styles>
 
     <Border x:Name="Surface"
@@ -267,13 +334,19 @@
 
                 <!-- 页面区域 -->
                 <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto">
+                    <!-- 环境光斑：位于内容最底层，仅标准/华丽档绘制 -->
+                    <controls:AmbientGlow Grid.Column="1" Grid.RowSpan="3"/>
 
                     <!-- 页面标题：28px Normal，12/18 内边距（ClassIsland 的 TitleTextBlockStyle + TitleContainer） -->
-                    <StackPanel Grid.Row="0" Margin="12,16,18,0" Spacing="2">
-                        <TextBlock Text="{Binding SectionTitle}" Classes="TitleText"/>
-                        <TextBlock Text="{Binding SectionDescription}" Classes="Caption"
-                                   Margin="0,0,0,4"/>
-                    </StackPanel>
+                    <Border x:Name="PageHeader" Grid.Row="0"
+                            Background="Transparent"
+                            BorderBrush="Transparent"
+                            BorderThickness="0,0,0,1">
+                        <StackPanel Margin="12,16,18,8" Spacing="2">
+                            <TextBlock Text="{Binding SectionTitle}" Classes="TitleText"/>
+                            <TextBlock Text="{Binding SectionDescription}" Classes="Caption"/>
+                        </StackPanel>
+                    </Border>
 
                     <ScrollViewer x:Name="ContentScroller" Grid.Row="1"
                                   VerticalScrollBarVisibility="Auto" Margin="12,4,18,0">
@@ -291,7 +364,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE7E8;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE7E8;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="开机自启" Classes="RowLabel"/>
@@ -306,7 +379,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE8A7;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8A7;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="启动时显示主窗口" Classes="RowLabel"/>
@@ -328,7 +401,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE8B7;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8B7;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center" HorizontalAlignment="Left">
                                             <TextBlock Text="主窗口打开位置" Classes="RowLabel"
@@ -346,7 +419,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE768;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE768;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="自动播放 U 盘" Classes="RowLabel"/>
@@ -361,7 +434,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xEB9F;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xEB9F;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="显示文件缩略图" Classes="RowLabel"/>
@@ -383,7 +456,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE897;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE897;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="重新运行首次引导" Classes="RowLabel"/>
@@ -403,7 +476,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE765;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="插入翻页笔时提示" Classes="RowLabel"/>
@@ -418,7 +491,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE8B7;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8B7;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="设备基线" Classes="RowLabel"/>
@@ -446,7 +519,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate x:DataType="vm:PresenterDeviceItemViewModel">
                                                     <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,4">
-                                                        <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE765;" Classes="RowIcon"/></Border>
                                                         <StackPanel Grid.Column="1" Margin="20,0,12,0"
                                                                     Spacing="1" VerticalAlignment="Center">
                                                             <TextBlock Text="{Binding Name}" FontSize="13"
@@ -504,6 +577,34 @@
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
                                     <TextBlock Text="&#xE790;" Classes="GroupIcon"/>
+                                    <TextBlock Text="视觉效果" Classes="GroupHeader"/>
+                                </StackPanel>
+
+                                <Border Classes="RowCard">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE790;" Classes="RowIcon"/></Border>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="装饰效果" Classes="RowLabel"/>
+                                            <TextBlock Text="{Binding VisualEffectsDescription}" Classes="Caption"/>
+                                            <TextBlock Text="{Binding VisualEffectsNote}"
+                                                       Classes="CaptionTertiary"
+                                                       IsVisible="{Binding VisualEffectsNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                        </StackPanel>
+                                        <ComboBox Grid.Column="2" Width="140" VerticalAlignment="Center"
+                                                  SelectedIndex="{Binding VisualEffectsIndex, Mode=TwoWay}">
+                                            <ComboBoxItem Content="关闭"/>
+                                            <ComboBoxItem Content="轻量"/>
+                                            <ComboBoxItem Content="标准"/>
+                                            <ComboBoxItem Content="华丽"/>
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Classes="SectionDivider"/>
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
+                                    <TextBlock Text="&#xE790;" Classes="GroupIcon"/>
                                     <TextBlock Text="窗口与背景" Classes="GroupHeader"/>
                                 </StackPanel>
 
@@ -513,7 +614,7 @@
                                         <Button Classes="RowToggle"
                                                 Command="{Binding ToggleBackdropExpandedCommand}">
                                             <Grid ColumnDefinitions="Auto,*,Auto">
-                                                <TextBlock Text="&#xE790;" Classes="RowIcon"/>
+                                                <Border Classes="RowIconChip"><TextBlock Text="&#xE790;" Classes="RowIcon"/></Border>
                                                 <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                             VerticalAlignment="Center">
                                                     <TextBlock Text="背景效果" Classes="RowLabel"/>
@@ -559,7 +660,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE706;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE706;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="背景不透明度" Classes="RowLabel"/>
@@ -576,7 +677,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE771;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE771;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="主题" Classes="RowLabel"/>
@@ -601,7 +702,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xEA8F;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xEA8F;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="插入时显示提示" Classes="RowLabel"/>
@@ -617,7 +718,7 @@
                                 <Border Classes="RowCard" Margin="0,4,0,0"
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE7C4;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE7C4;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="绘制方式" Classes="RowLabel"/>
@@ -642,7 +743,7 @@
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <StackPanel>
                                         <Grid ColumnDefinitions="Auto,*" Margin="16,12">
-                                            <TextBlock Text="&#xE790;" Classes="RowIcon"/>
+                                            <Border Classes="RowIconChip"><TextBlock Text="&#xE790;" Classes="RowIcon"/></Border>
                                             <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1">
                                                 <TextBlock Text="弹窗背景" Classes="RowLabel"/>
                                                 <TextBlock Text="仅整窗式生效"
@@ -677,7 +778,7 @@
                                 <Border Classes="RowCard" Margin="0,4,0,0"
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE706;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE706;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="弹窗不透明度" Classes="RowLabel"/>
@@ -696,7 +797,7 @@
                                 <Border Classes="RowCard" Margin="0,4,0,0"
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE707;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE707;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="停靠位置" Classes="RowLabel"/>
@@ -722,7 +823,7 @@
                                 <Border Classes="RowCard"
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE823;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE823;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="U 盘插入提示时长" Classes="RowLabel"/>
@@ -739,7 +840,7 @@
                                 <Border Classes="RowCard" Margin="0,4,0,0"
                                         IsEnabled="{Binding ShowToastOnArrival}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE768;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE768;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="自动播放提示时长" Classes="RowLabel"/>
@@ -756,7 +857,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE765;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE765;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="翻页笔提示时长" Classes="RowLabel"/>
@@ -779,7 +880,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE7C4;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE7C4;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="窗口层级" Classes="RowLabel"/>
@@ -806,7 +907,7 @@
                                 <Border Classes="RowCard" Margin="0,4,0,0"
                                         IsEnabled="{Binding IsTopmostRefreshEnabled}">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE72C;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE72C;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="置顶保持" Classes="RowLabel"/>
@@ -893,7 +994,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE895;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE895;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                     VerticalAlignment="Center">
                                             <TextBlock Text="启动时自动检查更新" Classes="RowLabel"/>
@@ -908,7 +1009,7 @@
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <StackPanel Spacing="4">
                                         <Grid ColumnDefinitions="Auto,*,Auto">
-                                            <TextBlock Text="&#xE8D7;" Classes="RowIcon"/>
+                                            <Border Classes="RowIconChip"><TextBlock Text="&#xE8D7;" Classes="RowIcon"/></Border>
                                             <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
                                                         VerticalAlignment="Center">
                                                 <TextBlock Text="更新频道" Classes="RowLabel"/>
@@ -957,7 +1058,7 @@
 
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE7F8;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE7F8;" Classes="RowIcon"/></Border>
                                         <TextBlock Grid.Column="1" Margin="20,0,16,0" Text="运行系统"
                                                    Classes="RowLabel" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="2" Text="{Binding SystemText}"
@@ -966,7 +1067,7 @@
                                 </Border>
                                 <Border x:Name="BuildTimeRow" Classes="RowCard" Margin="0,4,0,0" IsVisible="False">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE823;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE823;" Classes="RowIcon"/></Border>
                                         <TextBlock Grid.Column="1" Margin="20,0,16,0" Text="构建时间"
                                                    Classes="RowLabel" VerticalAlignment="Center"/>
                                         <TextBlock Grid.Column="2" Text="{Binding BuildText}"
@@ -983,7 +1084,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE8A5;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8A5;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="2">
                                             <TextBlock Text="设置文件" Classes="RowLabel"/>
                                             <SelectableTextBlock Text="{Binding SettingsFilePath}"
@@ -995,7 +1096,7 @@
                                 </Border>
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*,Auto">
-                                        <TextBlock Text="&#xE8B7;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8B7;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="2">
                                             <TextBlock Text="日志目录" Classes="RowLabel"/>
                                             <SelectableTextBlock Text="{Binding LogFolderPath}"
@@ -1015,7 +1116,7 @@
 
                                 <Border Classes="RowCard">
                                     <Grid ColumnDefinitions="Auto,*">
-                                        <TextBlock Text="&#xE8D2;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8D2;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,0,0" Spacing="2">
                                             <TextBlock Text="HarmonyOS Sans SC" Classes="RowLabel"/>
                                             <TextBlock Classes="Caption"
@@ -1025,7 +1126,7 @@
                                 </Border>
                                 <Border Classes="RowCard" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,*">
-                                        <TextBlock Text="&#xE943;" Classes="RowIcon"/>
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE943;" Classes="RowIcon"/></Border>
                                         <StackPanel Grid.Column="1" Margin="20,0,0,0" Spacing="2">
                                             <TextBlock Text="Avalonia UI" Classes="RowLabel"/>
                                             <TextBlock Classes="Caption"

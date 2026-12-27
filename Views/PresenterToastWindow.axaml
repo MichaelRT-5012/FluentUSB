@@ -19,11 +19,18 @@
     <Window.Styles>
         <Style Selector="Border#RootCard">
             <Setter Property="Opacity" Value="0"/>
+            <Setter Property="BoxShadow" Value="0 8 24 -8 #66000000"/>
             <Setter Property="Transitions">
                 <Transitions>
                     <DoubleTransition Property="Opacity" Duration="00:00:00.2" Easing="CubicEaseOut"/>
                 </Transitions>
             </Setter>
+        </Style>
+        <Style Selector="Window.fx-standard Border#RootCard">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border#RootCard">
+            <Setter Property="BoxShadow" Value="0 8 24 -8 #66000000, 0 0 20 -2 #331E90FF"/>
         </Style>
         <Style Selector="Border#RootCard.Show">
             <Setter Property="Opacity" Value="1"/>
@@ -57,8 +64,7 @@
     <Border x:Name="RootCard" Margin="8" CornerRadius="8"
             Background="Transparent"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-            BorderThickness="1"
-            BoxShadow="0 8 24 -8 #66000000">
+            BorderThickness="1">
         <Grid>
             <Grid RowDefinitions="Auto,Auto" Margin="16,12,16,12">
                 <Grid ColumnDefinitions="Auto,*,Auto">
