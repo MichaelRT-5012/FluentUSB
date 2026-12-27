@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia.Threading;
@@ -20,6 +21,8 @@ internal static class SettingsStore
 
     private static readonly string FilePath = Path.Combine(SettingsDirectory, "settings.json");
 
+    private static readonly string BackupPath = FilePath + ".bak";
+
     /// <summary>设置文件位置（设置页「关于」中展示）。</summary>
     public static string SettingsFilePath => FilePath;
 
@@ -31,6 +34,11 @@ internal static class SettingsStore
 
     /// <summary>本次启动前设置文件是否已存在（用于判断是否为全新安装）。</summary>
     public static bool LoadedFromDisk { get; private set; }
+
+    /// <summary>本次启动时设置加载异常的提示文案，由界面在初始化后展示一次。</summary>
+    public static string? LoadWarning { get; private set; }
+
+    public static void ClearLoadWarning() => LoadWarning = null;
 
     /// <summary>背景效果或主题发生变化（需要重新应用原生窗口效果）。</summary>
     public static event Action? AppearanceChanged;
@@ -59,23 +67,101 @@ internal static class SettingsStore
             return;
 
         _loaded = true;
+        LoadedFromDisk = File.Exists(FilePath);
+
+        if (!LoadedFromDisk)
+        {
+            Log.Info($"设置已加载：背景={Current.Backdrop}，主题={Current.Theme}");
+            return;
+        }
+
+        if (TryReadSettings(FilePath, out var settings, out var error))
+        {
+            Current = settings;
+            Log.Info($"设置已加载：背景={Current.Backdrop}，主题={Current.Theme}");
+            return;
+        }
+
+        // 加载失败不要静默重置：保留损坏文件，尝试从上次备份恢复，无法恢复时恢复默认值并提示用户
+        Log.Error($"加载设置失败：{error}");
+        var corruptPath = PreserveCorruptFile();
+        var corruptName = corruptPath is null ? string.Empty : Path.GetFileName(corruptPath);
+
+        if (TryReadSettings(BackupPath, out var backup, out var backupError))
+        {
+            Current = backup;
+            Log.Warn($"已从备份恢复设置：{BackupPath}");
+            LoadWarning = corruptName.Length > 0
+                ? $"设置文件已损坏，已另存为 {corruptName}，当前已从上次的备份恢复。"
+                : "设置文件已损坏，当前已从上次的备份恢复。";
+            SaveNow();
+            return;
+        }
+
+        Current = new AppSettings();
+        Log.Warn($"设置与备份均无法读取（{backupError}），已恢复默认设置");
+        LoadWarning = corruptName.Length > 0
+            ? $"设置文件已损坏，已另存为 {corruptName}，且没有可用备份，已恢复为默认设置。"
+            : "设置文件已损坏且没有可用备份，已恢复为默认设置。";
+        SaveNow();
+    }
+
+    private static bool TryReadSettings(string path, out AppSettings settings, out string error)
+    {
+        settings = new AppSettings();
+        error = string.Empty;
+
+        if (!File.Exists(path))
+        {
+            error = "文件不存在";
+            return false;
+        }
 
         try
         {
-            LoadedFromDisk = File.Exists(FilePath);
-            if (LoadedFromDisk)
+            var json = File.ReadAllText(path);
+            if (string.IsNullOrWhiteSpace(json))
             {
-                var json = File.ReadAllText(FilePath);
-                Current = Sanitize(
-                    JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings) ?? new AppSettings());
+                error = "文件内容为空";
+                return false;
             }
 
-            Log.Info($"设置已加载：背景={Current.Backdrop}，主题={Current.Theme}");
+            var deserialized = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings);
+            if (deserialized is null)
+            {
+                error = "反序列化结果为空";
+                return false;
+            }
+
+            settings = Sanitize(deserialized);
+            return true;
         }
         catch (Exception ex)
         {
-            Log.Error("加载设置失败，使用默认值", ex);
-            Current = new AppSettings();
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static string? PreserveCorruptFile()
+    {
+        try
+        {
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var target = Path.Combine(SettingsDirectory, $"settings.corrupt-{stamp}.json");
+            var index = 1;
+
+            while (File.Exists(target))
+                target = Path.Combine(SettingsDirectory, $"settings.corrupt-{stamp}-{index++}.json");
+
+            File.Move(FilePath, target);
+            Log.Warn($"损坏的设置文件已另存为：{target}");
+            return target;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"另存损坏的设置文件失败：{ex.Message}");
+            return null;
         }
     }
 
@@ -136,14 +222,58 @@ internal static class SettingsStore
     {
         _saveTimer?.Stop();
 
+        var tempPath = FilePath + ".tmp";
         try
         {
             Directory.CreateDirectory(SettingsDirectory);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, SettingsJsonContext.Default.AppSettings));
+            var json = JsonSerializer.Serialize(Current, SettingsJsonContext.Default.AppSettings);
+
+            // 先写同目录临时文件并刷新到磁盘，避免崩溃或断电时留下被截断的 settings.json
+            using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            {
+                writer.Write(json);
+                writer.Flush();
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(FilePath))
+            {
+                try
+                {
+                    // 原子替换主文件，并把上一份可用配置留作 .bak 备份
+                    File.Replace(tempPath, FilePath, BackupPath, ignoreMetadataErrors: true);
+                    return;
+                }
+                catch (Exception ex) when (ex is IOException or PlatformNotSupportedException or UnauthorizedAccessException)
+                {
+                    Log.Warn($"原子替换设置文件失败，改用移动方式：{ex.Message}");
+
+                    try
+                    {
+                        File.Copy(FilePath, BackupPath, overwrite: true);
+                    }
+                    catch (Exception backupEx)
+                    {
+                        Log.Warn($"备份旧设置失败：{backupEx.Message}");
+                    }
+                }
+            }
+
+            File.Move(tempPath, FilePath, overwrite: true);
         }
         catch (Exception ex)
         {
             Log.Error("保存设置失败", ex);
+            try
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch
+            {
+                // 清理临时文件失败不影响主流程
+            }
         }
     }
 

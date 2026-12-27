@@ -98,6 +98,13 @@ public partial class App : Application
                 OpenOobe();
         }
 
+        // 设置文件损坏时不要静默恢复默认值，初始化完成后明确提示用户
+        if (SettingsStore.LoadWarning is { } loadWarning)
+        {
+            SettingsStore.ClearLoadWarning();
+            Dispatcher.UIThread.Post(() => ShowMessage("设置文件异常", loadWarning));
+        }
+
         StartUsbMonitor();
 
         // 托盘图标可见性要反映启动时已连接的 U 盘，因此启动即枚举一次
