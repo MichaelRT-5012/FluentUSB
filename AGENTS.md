@@ -318,7 +318,7 @@ Stop-Process -Name FluentUSB -Force
 - 目录不可写（如 Program Files）：写一个临时 PowerShell 脚本，`runas` 提权后执行同样的改名 + 复制，等待进程退出并检查退出码；用户取消 UAC 会提示“已取消管理员授权”。
 - 安装完成后状态变为「更新已就绪」，出现「重启并应用」；点击调用 `App.RestartApplication()`，沿用 `--relaunch <pid>` 机制拉起新进程并退出当前实例。
 - **UIA 置顶模式**：`ToastWindowLevel == UIAccess` 且当前是已安装副本或已安装副本存在时，更新不走普通替换，而是调用 `UiaAccessService.InstallSignedCopy(newExePath)` 提权执行准备脚本：对下载的新 exe 重新写入 `uiAccess` 清单、复用本机自签证书签名后覆盖安装到 `Program Files\FluentUSB\FluentUSB.exe`。若当前运行的是便携版，则先照常更新便携 exe（保持普通未签名版本），再刷新 UIA 副本；重启时 `Program.Main` 会因副本更新而转启它，UIA 令牌保持有效，无需再手动点「重新准备」。
-- 下次启动 `Program.Main` 调用 `UpdateDeploymentService.CleanupAtStartup()`：删除 `<exe>.old` 与整个 updates 缓存目录（best-effort，失败只记日志）。
+- 更新替换成功后写入待确认标记 `%LocalAppData%\FluentUSB\update-pending.json`（记录目标 exe 与 `.old` 备份路径）：新版本首次启动在 `Program.Main` 开头登记「已尝试启动」，完成托盘/窗口初始化后由 `App` 调用 `ConfirmStartupHealthy()` 才确认健康并删除 `.old` 与 updates 缓存；若上次启动未完成确认，下次启动由 `HandlePendingUpdateAtStartup()` 自动恢复 `.old`（Program Files 中可能弹一次 UAC）并以 `--update-rolled-back` 重启旧版本提示用户；`.failed` 在后续启动清理。若新 exe 本身完全无法进入 `Main`，需手动把 `.old` 改回原名。`CleanupAtStartup()` 仅在不存在待确认标记时删除 `<exe>.old` 与 updates 缓存。
 
 错误提示由 `UpdateService.DescribeError` 分类：DNS 解析失败、无法连接（提示可能需要代理）、超时、API 限流（403/429）、5xx、404、其他 HTTP 状态。
 

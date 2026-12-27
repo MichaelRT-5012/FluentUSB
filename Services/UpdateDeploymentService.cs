@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentUSB.Models;
@@ -22,7 +24,9 @@ internal readonly record struct UpdateDownloadProgress(long Received, long Total
 /// <summary>
 /// 自动更新的下载与部署：单文件自包含 exe 的“自替换”。
 /// 程序目录可写时直接重命名自身并放入新 exe；不可写（如 Program Files）时通过 UAC 提权执行同样的替换。
-/// 旧版本保留为 .old，下次启动时清理，便于失败回滚。
+/// 替换成功后保留旧版本为 .old 并写入待确认标记：新版本首次启动会记录尝试，完成基本初始化后才确认健康并清理旧版本；
+/// 若新版本在启动初始化阶段崩溃，下次启动时自动恢复 .old 并重启旧版本（Program Files 中的副本回滚可能需要一次 UAC）。
+/// 注意：若新 exe 本身完全无法进入 Main（例如文件损坏），则需要手动把 .old 改回原名。
 /// </summary>
 internal static class UpdateDeploymentService
 {
@@ -30,14 +34,387 @@ internal static class UpdateDeploymentService
     private static string UpdatesDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentUSB", "updates");
 
-    /// <summary>启动时清理上次更新残留的旧程序与下载缓存。</summary>
+    /// <summary>更新后等待首次启动健康确认的标记文件（放在程序目录之外，避免随更新缓存一起清理）。</summary>
+    private static string PendingUpdateFile => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentUSB", "update-pending.json");
+
+    internal sealed class PendingUpdateState
+    {
+        public List<PendingUpdateTarget> Targets { get; set; } = [];
+    }
+
+    internal sealed class PendingUpdateTarget
+    {
+        public string ExePath { get; set; } = string.Empty;
+
+        public string BackupPath { get; set; } = string.Empty;
+
+        /// <summary>新版本是否已经尝试启动过一次；再次启动时仍为 true 说明上次启动未完成健康确认。</summary>
+        public bool Attempted { get; set; }
+    }
+
+    /// <summary>
+    /// 启动最前面检查是否存在未确认的更新：首次启动新版本时登记尝试；
+    /// 若上次启动未完成健康确认就崩溃，本次自动把 .old 恢复回原位并重启旧版本。
+    /// 返回 true 表示已转启旧版本，当前进程应退出。
+    /// </summary>
+    public static bool HandlePendingUpdateAtStartup(string[] args)
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe))
+            return false;
+
+        var state = TryLoadPendingState();
+        if (state is null)
+            return false;
+
+        var target = state.Targets.FirstOrDefault(t => PathsEqual(t.ExePath, exe));
+        if (target is null)
+        {
+            // 标记不属于当前程序（例如用户手动启动了另一份程序），不处理也不清除
+            return false;
+        }
+
+        if (!target.Attempted)
+        {
+            target.Attempted = true;
+            try
+            {
+                SavePendingState(state);
+                Log.Info($"检测到更新后的首次启动：{exe}");
+            }
+            catch (Exception ex2)
+            {
+                Log.Warn($"更新待确认标记写入失败：{ex2.Message}");
+            }
+
+            return false;
+        }
+
+        Log.Warn("检测到上次更新后的启动未完成初始化，尝试回滚到更新前的版本");
+        var (currentRestored, restored) = RollbackPendingTargets(state, exe);
+        if (!currentRestored)
+        {
+            // 当前程序未能恢复（例如 Program Files 回滚时取消了 UAC），保留标记，下次启动继续尝试
+            Log.Warn($"当前程序未能回滚（已恢复 {restored} 个文件），继续尝试启动；下次启动会再次尝试回滚");
+            return false;
+        }
+
+        TryDeleteFile(PendingUpdateFile);
+        Log.Info($"已回滚到更新前的版本：{exe}");
+
+        var relaunchArgs = BuildRelaunchArguments(args, Environment.ProcessId, "--update-rolled-back");
+        try
+        {
+            Process.Start(new ProcessStartInfo(exe, relaunchArgs)
+            {
+                UseShellExecute = true,
+            });
+            return true;
+        }
+        catch (Exception ex2)
+        {
+            Log.Error("回滚旧版本后重新启动失败，请手动启动程序", ex2);
+            return false;
+        }
+    }
+
+    /// <summary>新版本完成启动初始化后确认更新健康，清理旧版本备份与下载缓存。</summary>
+    public static void ConfirmStartupHealthy()
+    {
+        var exe = Environment.ProcessPath;
+        var state = TryLoadPendingState();
+        if (state is null)
+            return;
+
+        if (string.IsNullOrEmpty(exe) || !state.Targets.Any(t => PathsEqual(t.ExePath, exe)))
+            return;
+
+        foreach (var target in state.Targets)
+        {
+            if (!File.Exists(target.BackupPath))
+                continue;
+
+            TryDeleteFile(target.BackupPath);
+            if (File.Exists(target.BackupPath))
+                Log.Warn($"旧版本备份清理失败（可能没有目录权限）：{target.BackupPath}");
+        }
+
+        TryDeleteFile(PendingUpdateFile);
+        TryDeleteDirectory(UpdatesDirectory);
+        Log.Info("启动健康检查通过，已确认更新并清理旧版本备份");
+    }
+
+    /// <summary>启动时清理上次更新残留的失败文件与下载缓存；存在待确认更新时保留 .old 备份等待健康检查。</summary>
     public static void CleanupAtStartup()
     {
         var exe = Environment.ProcessPath;
-        if (!string.IsNullOrEmpty(exe))
-            TryDeleteFile(exe + ".old");
+        var hasPendingUpdate = File.Exists(PendingUpdateFile);
 
-        TryDeleteDirectory(UpdatesDirectory);
+        if (!string.IsNullOrEmpty(exe))
+        {
+            TryDeleteFile(exe + ".failed");
+            if (!hasPendingUpdate)
+                TryDeleteFile(exe + ".old");
+        }
+
+        if (!hasPendingUpdate)
+            TryDeleteDirectory(UpdatesDirectory);
+    }
+
+    private static void RegisterPendingTarget(string exePath, string backupPath)
+    {
+        try
+        {
+            var state = TryLoadPendingState() ?? new PendingUpdateState();
+            state.Targets.RemoveAll(t => PathsEqual(t.ExePath, exePath));
+            state.Targets.Add(new PendingUpdateTarget
+            {
+                ExePath = exePath,
+                BackupPath = backupPath,
+                Attempted = false,
+            });
+            SavePendingState(state);
+            Log.Info($"已记录更新待确认标记：{exePath}");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"写入更新待确认标记失败：{ex.Message}");
+        }
+    }
+
+    private static PendingUpdateState? TryLoadPendingState()
+    {
+        try
+        {
+            if (!File.Exists(PendingUpdateFile))
+                return null;
+
+            var json = File.ReadAllText(PendingUpdateFile);
+            var state = JsonSerializer.Deserialize<PendingUpdateState>(json);
+            state?.Targets.RemoveAll(t =>
+                string.IsNullOrWhiteSpace(t.ExePath) || string.IsNullOrWhiteSpace(t.BackupPath));
+
+            if (state?.Targets is null || state.Targets.Count == 0)
+            {
+                TryDeleteFile(PendingUpdateFile);
+                return null;
+            }
+
+            return state;
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"读取更新待确认标记失败，已忽略：{ex.Message}");
+            TryDeleteFile(PendingUpdateFile);
+            return null;
+        }
+    }
+
+    private static void SavePendingState(PendingUpdateState state)
+    {
+        var directory = Path.GetDirectoryName(PendingUpdateFile);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        var temp = PendingUpdateFile + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(state));
+        File.Move(temp, PendingUpdateFile, overwrite: true);
+    }
+
+    private static (bool CurrentRestored, int Restored) RollbackPendingTargets(PendingUpdateState state, string currentExe)
+    {
+        var restored = 0;
+        var currentRestored = false;
+        var elevated = new List<PendingUpdateTarget>();
+
+        foreach (var target in state.Targets)
+        {
+            if (!File.Exists(target.BackupPath))
+            {
+                Log.Warn($"更新回滚跳过：旧版本备份不存在 {target.BackupPath}");
+                continue;
+            }
+
+            var directory = Path.GetDirectoryName(target.ExePath);
+            if (!string.IsNullOrEmpty(directory) && !IsDirectoryWritable(directory))
+            {
+                elevated.Add(target);
+                continue;
+            }
+
+            if (TryRestoreTargetDirect(target, currentExe))
+            {
+                restored++;
+                if (PathsEqual(target.ExePath, currentExe))
+                    currentRestored = true;
+            }
+        }
+
+        if (elevated.Count > 0)
+        {
+            var elevatedSuccess = TryRestoreTargetsElevated(elevated);
+            foreach (var target in elevated)
+            {
+                if (File.Exists(target.BackupPath))
+                    continue;
+
+                restored++;
+                if (PathsEqual(target.ExePath, currentExe))
+                    currentRestored = true;
+            }
+
+            if (!elevatedSuccess)
+                Log.Warn("提权回滚部分或全部失败，可能已取消管理员授权");
+        }
+
+        return (currentRestored, restored);
+    }
+
+    private static bool TryRestoreTargetDirect(PendingUpdateTarget target, string currentExe)
+    {
+        var failed = target.ExePath + ".failed";
+        var movedCurrent = false;
+
+        try
+        {
+            if (PathsEqual(target.ExePath, currentExe))
+            {
+                // 运行中的新版本允许改名，先挪开再把旧版本放回原路径
+                TryDeleteFile(failed);
+                if (File.Exists(target.ExePath))
+                {
+                    File.Move(target.ExePath, failed);
+                    movedCurrent = true;
+                }
+            }
+            else
+            {
+                TryDeleteFile(target.ExePath);
+            }
+
+            File.Move(target.BackupPath, target.ExePath);
+            Log.Info($"已恢复更新前的程序文件：{target.ExePath}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // 放回旧版本失败时把新版本放回原位，避免程序目录缺少主程序
+            if (movedCurrent && !File.Exists(target.ExePath) && File.Exists(failed))
+            {
+                try { File.Move(failed, target.ExePath); }
+                catch (Exception restoreEx) { Log.Error($"恢复新版本文件失败：{target.ExePath}", restoreEx); }
+            }
+
+            Log.Error($"回滚程序文件失败：{target.ExePath}", ex);
+            return false;
+        }
+    }
+
+    /// <summary>Program Files 等不可写目录通过一次 UAC 提权批量恢复旧版本文件。</summary>
+    private static bool TryRestoreTargetsElevated(IReadOnlyList<PendingUpdateTarget> targets)
+    {
+        var scriptPath = Path.Combine(Path.GetTempPath(), $"FluentUSB-rollback-{Guid.NewGuid():N}.ps1");
+        var lines = new List<string>
+        {
+            "$ErrorActionPreference = 'Stop'",
+            "$failed = $false",
+        };
+
+        foreach (var target in targets)
+        {
+            var failedPath = target.ExePath + ".failed";
+            lines.Add("try {");
+            lines.Add($"  if (Test-Path -LiteralPath {Quote(failedPath)}) {{ Remove-Item -LiteralPath {Quote(failedPath)} -Force }}");
+            lines.Add($"  if (Test-Path -LiteralPath {Quote(target.ExePath)}) {{ Move-Item -LiteralPath {Quote(target.ExePath)} -Destination {Quote(failedPath)} -Force }}");
+            lines.Add($"  Move-Item -LiteralPath {Quote(target.BackupPath)} -Destination {Quote(target.ExePath)} -Force");
+            lines.Add("} catch {");
+            lines.Add("  $failed = $true");
+            lines.Add($"  if ((Test-Path -LiteralPath {Quote(failedPath)}) -and -not (Test-Path -LiteralPath {Quote(target.ExePath)})) {{");
+            lines.Add($"    try {{ Move-Item -LiteralPath {Quote(failedPath)} -Destination {Quote(target.ExePath)} -Force }} catch {{ }}");
+            lines.Add("  }");
+            lines.Add("}");
+        }
+
+        lines.Add("if ($failed) { exit 1 } else { exit 0 }");
+
+        try
+        {
+            File.WriteAllText(scriptPath, string.Join(Environment.NewLine, lines), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"创建更新回滚脚本失败：{ex.Message}");
+            return false;
+        }
+
+        try
+        {
+            var info = new ProcessStartInfo("powershell.exe")
+            {
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden,
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\"",
+            };
+
+            using var process = Process.Start(info);
+            if (process is null)
+                return false;
+
+            if (!process.WaitForExit(90_000))
+                return false;
+
+            return process.ExitCode == 0;
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            Log.Warn("用户取消了更新回滚的管理员授权");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("申请管理员权限回滚更新失败", ex);
+            return false;
+        }
+        finally
+        {
+            TryDeleteFile(scriptPath);
+        }
+    }
+
+    private static string BuildRelaunchArguments(string[] args, int waitPid, string noticeFlag)
+    {
+        var parts = new List<string> { $"--relaunch {waitPid}", noticeFlag };
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (arg.Equals("--relaunch", StringComparison.OrdinalIgnoreCase))
+            {
+                i++;
+                continue;
+            }
+
+            if (arg.Equals(noticeFlag, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            parts.Add(arg.Contains(' ') ? $"\"{arg}\"" : arg);
+        }
+
+        return string.Join(" ", parts);
+    }
+
+    private static bool PathsEqual(string first, string second)
+    {
+        try
+        {
+            return string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>下载并校验更新包，返回本地文件路径。优先自适应分段并行下载，失败回退单线程。</summary>
@@ -316,6 +693,7 @@ internal static class UpdateDeploymentService
                 return false;
             }
 
+            RegisterPendingTarget(UiaAccessService.InstalledExePath, UiaAccessService.InstalledExePath + ".old");
             Log.Info($"更新已应用（含 UIA 副本重新签名）：{newExePath} → {UiaAccessService.InstalledExePath}");
             return true;
         }
@@ -344,6 +722,7 @@ internal static class UpdateDeploymentService
         try
         {
             File.Copy(newExePath, currentExe, true);
+            RegisterPendingTarget(currentExe, oldExe);
             Log.Info($"更新已应用：{newExePath} → {currentExe}");
             return true;
         }
@@ -426,6 +805,7 @@ internal static class UpdateDeploymentService
                 return false;
             }
 
+            RegisterPendingTarget(currentExe, oldExe);
             Log.Info($"更新已通过提权应用：{newExePath} → {currentExe}");
             return true;
         }

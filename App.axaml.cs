@@ -105,6 +105,15 @@ public partial class App : Application
             Dispatcher.UIThread.Post(() => ShowMessage("设置文件异常", loadWarning));
         }
 
+        // 自动更新回滚后重启的旧版本：告知用户上次更新未能正常启动
+        var startupArgs = (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Args ?? [];
+        if (startupArgs.Contains("--update-rolled-back", StringComparer.OrdinalIgnoreCase))
+        {
+            Dispatcher.UIThread.Post(() => ShowMessage(
+                "已回滚到更新前版本",
+                "检测到更新后的版本上次启动未能完成初始化，已自动恢复为更新前的版本。可稍后重试更新。"));
+        }
+
         StartUsbMonitor();
 
         // 托盘图标可见性要反映启动时已连接的 U 盘，因此启动即枚举一次
@@ -114,6 +123,9 @@ public partial class App : Application
         ScheduleStartupUpdateCheck();
 
         Log.Info($"FluentUSB 已启动，背景={SettingsStore.Current.Backdrop}，系统={BackdropService.Capabilities.Description}");
+
+        // 托盘与窗口初始化完成，确认本次更新启动健康并清理旧版本备份
+        UpdateDeploymentService.ConfirmStartupHealthy();
 
         base.OnFrameworkInitializationCompleted();
     }

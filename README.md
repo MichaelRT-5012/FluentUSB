@@ -42,8 +42,8 @@
 
 - 更新页会读 GitHub Releases，分正式版、Beta、Nightly 三个频道，选 Beta 或 Nightly 会提醒风险
 - 默认启动 3 秒后静默检查一次，有新版才弹窗，点一下进更新页
-- 下载走多段并行，完成后校验大小和 SHA-256，然后自己替换 exe；装在 Program Files 这种没权限的目录会弹 UAC，放弃授权也没关系，会回滚
-- 装完点「重启并应用」，下次启动顺手清掉旧文件和下载缓存
+- 下载走多段并行，完成后校验大小和 SHA-256，然后自己替换 exe；装在 Program Files 这种没权限的目录会弹 UAC，取消授权不会改动文件，替换失败也会把旧版本放回原位
+- 装完点「重启并应用」，更新后的版本会先保留旧版备份，正常完成启动后才清掉旧文件和下载缓存；如果新版本在启动阶段崩溃，下次启动会自动恢复 `.old` 回滚到旧版本并提示（如果新 exe 本身完全无法运行，需要手动把 `.old` 改回原名）
 - 还有两个小彩蛋，等你自己碰到
 
 ## 下载哪个
@@ -116,6 +116,7 @@ dotnet publish FluentUSB.csproj -c Release -r win-x64 --self-contained false `
 - 设置：`%AppData%\FluentUSB\settings.json`
 - 日志：`%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log`
 - 更新缓存：`%LocalAppData%\FluentUSB\updates\`
+- 更新待确认标记：`%LocalAppData%\FluentUSB\update-pending.json`（更新正常启动确认后自动删除）
 
 ## 已知限制
 

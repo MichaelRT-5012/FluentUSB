@@ -23,6 +23,10 @@ sealed class Program
         // 由「重新启动」拉起的新进程：先等旧实例完全退出，避免出现短暂双开
         WaitForPreviousInstance(args);
 
+        // 更新后的首次启动健康检查：若上次启动未能完成初始化则自动回滚旧版本并重启
+        if (UpdateDeploymentService.HandlePendingUpdateAtStartup(args))
+            return;
+
         // 已启用 UIA 置顶并准备好 Program Files 里的已签名副本时，
         // 从便携路径启动也自动转启 UIA 副本，保证始终带着 UIA 令牌运行。
         SettingsStore.Load();
