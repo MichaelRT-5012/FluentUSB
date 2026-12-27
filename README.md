@@ -114,7 +114,7 @@ dotnet publish FluentUSB.csproj -c Release -r win-x64 --self-contained false `
 ## 数据放在哪
 
 - 设置：`%AppData%\FluentUSB\settings.json`
-- 日志：`%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log`
+- 日志：`%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log`（自动保留最近 14 天）
 - 更新缓存：`%LocalAppData%\FluentUSB\updates\`
 - 更新待确认标记：`%LocalAppData%\FluentUSB\update-pending.json`（更新正常启动确认后自动删除）
 

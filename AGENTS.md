@@ -32,7 +32,7 @@ FluentUSB 是一个**常驻托盘的 U 盘助手**，只做 Windows 桌面端，
 | MVVM | CommunityToolkit.Mvvm 8.4.1 |
 | 字体 | 内置 HarmonyOS Sans SC（Regular / Medium，约 15.7 MB） |
 | 设置文件 | `%AppData%\FluentUSB\settings.json` |
-| 日志 | `%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log` |
+| 日志 | `%AppData%\FluentUSB\logs\fluentusb-yyyyMMdd.log`（自动保留最近 14 天） |
 
 ```
 Program.cs                 单实例互斥，创建 Avalonia App
