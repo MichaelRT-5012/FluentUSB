@@ -124,6 +124,7 @@ public partial class SettingsViewModel : ObservableObject
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
         _autoPlayOnDriveArrival = settings.AutoPlayOnDriveArrival;
         _showFileThumbnails = settings.ShowFileThumbnails;
+        _openFoldersWithSingleClick = settings.OpenFoldersWithSingleClick;
         _visualEffectsIndex = (int)settings.VisualEffects;
         _autoPlayToastDurationSeconds = settings.AutoPlayToastDurationSeconds;
         _presenterToastDurationSeconds = settings.PresenterToastDurationSeconds;
@@ -194,6 +195,10 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>文件浏览器中是否为文件显示缩略图。</summary>
     [ObservableProperty]
     private bool _showFileThumbnails;
+
+    /// <summary>文件浏览器中单击文件夹直接进入。</summary>
+    [ObservableProperty]
+    private bool _openFoldersWithSingleClick;
 
     /// <summary>视觉效果档位：0 关闭 / 1 轻量 / 2 标准 / 3 华丽。</summary>
     [ObservableProperty]
@@ -438,6 +443,15 @@ public partial class SettingsViewModel : ObservableObject
 
         SettingsStore.Current.ShowFileThumbnails = value;
         SettingsStore.NotifyThumbnail();
+    }
+
+    partial void OnOpenFoldersWithSingleClickChanged(bool value)
+    {
+        if (_synchronizing)
+            return;
+
+        SettingsStore.Current.OpenFoldersWithSingleClick = value;
+        SettingsStore.NotifyGeneral();
     }
 
     partial void OnAutoPlayToastDurationSecondsChanged(double value)
@@ -690,6 +704,7 @@ public partial class SettingsViewModel : ObservableObject
         PresenterToastEnabled = defaults.PresenterToastEnabled;
         AutoPlayOnDriveArrival = defaults.AutoPlayOnDriveArrival;
         ShowFileThumbnails = defaults.ShowFileThumbnails;
+        OpenFoldersWithSingleClick = defaults.OpenFoldersWithSingleClick;
         VisualEffectsIndex = (int)defaults.VisualEffects;
         AutoPlayToastDurationSeconds = defaults.AutoPlayToastDurationSeconds;
         PresenterToastDurationSeconds = defaults.PresenterToastDurationSeconds;

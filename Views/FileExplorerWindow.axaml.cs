@@ -144,6 +144,8 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     // 鼠标拖拽：按住行后移动超过阈值才开始拖出
     private PointerPressedEventArgs? _dragPressed;
     private FileEntry? _dragEntry;
+    // 单击进入文件夹候选：按下时登记，未开始拖拽且正常抬起时进入该文件夹
+    private FileEntry? _singleClickOpenEntry;
     private Point _dragStartPoint;
     private Border? _dropRow;
 
@@ -217,7 +219,11 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
             CancelTouchGesture();
         });
-        Deactivated += (_, _) => CancelTouchGesture();
+        Deactivated += (_, _) =>
+        {
+            _singleClickOpenEntry = null;
+            CancelTouchGesture();
+        };
 
         // 拖入文件：走 Avalonia 的托管拖放通道。
         // DragDrop.AllowDrop 是「继承型」附加属性，在窗口上开启后整棵可视树都会成为拖放目标；
@@ -327,6 +333,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (point.Properties.IsRightButtonPressed)
         {
             _lastPressPath = null;
+            _singleClickOpenEntry = null;
 
             if (!entry.IsSelected)
                 _viewModel.SelectEntry(entry, ctrl: false, shift: false);
@@ -343,6 +350,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         if (IsFromCheckBox(e.Source))
         {
             _lastPressPath = null;
+            _singleClickOpenEntry = null;
             return;
         }
 
@@ -364,6 +372,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             _lastPressPath = null;
             _dragPressed = null;
             _dragEntry = null;
+            _singleClickOpenEntry = null;
 
             if (!entry.IsSelected)
                 _viewModel.SelectEntry(entry, ctrl: false, shift: false);
@@ -373,10 +382,14 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             return;
         }
 
-        _viewModel.SelectEntry(
-            entry,
-            ctrl: e.KeyModifiers.HasFlag(KeyModifiers.Control),
-            shift: e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        _viewModel.SelectEntry(entry, ctrl: ctrl, shift: shift);
+        _singleClickOpenEntry = entry.IsDirectory
+            && !ctrl && !shift
+            && SettingsStore.Current.OpenFoldersWithSingleClick
+            ? entry
+            : null;
 
         // 鼠标：记录起点并捕获指针，移动超过阈值后开始拖拽
         _dragPressed = e;
@@ -424,6 +437,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         var entry = _dragEntry;
         _dragPressed = null;
         _dragEntry = null;
+        _singleClickOpenEntry = null;
 
         // 拖出过一次后，紧接着的按下不再算作双击
         _lastPressPath = null;
@@ -434,16 +448,26 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private void OnRowPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
+        var singleClickEntry = _singleClickOpenEntry;
+        _singleClickOpenEntry = null;
         _dragPressed = null;
         _dragEntry = null;
         e.Pointer.Capture(null);
         CancelTouchGesture();
+
+        if (singleClickEntry is not null
+            && e.InitialPressMouseButton == MouseButton.Left)
+        {
+            _lastPressPath = null;
+            _ = OpenEntryAsync(singleClickEntry);
+        }
     }
 
     private void OnRowPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
         _dragPressed = null;
         _dragEntry = null;
+        _singleClickOpenEntry = null;
         CancelTouchGesture();
     }
 
@@ -1390,6 +1414,13 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         if (!tapEntry.IsSelected)
             _viewModel.SelectEntry(tapEntry, ctrl: false, shift: false);
+
+        // 开启「单击进入文件夹」时，触屏点按文件夹同样直接进入
+        if (tapEntry.IsDirectory && SettingsStore.Current.OpenFoldersWithSingleClick)
+        {
+            _lastPressPath = null;
+            _ = OpenEntryAsync(tapEntry);
+        }
     }
 
     private void OnHoldPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)

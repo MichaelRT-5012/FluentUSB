@@ -157,6 +157,9 @@ public sealed class AppSettings
     /// <summary>文件浏览器中为文件显示缩略图；无法提取时回退为图标。</summary>
     public bool ShowFileThumbnails { get; set; } = true;
 
+    /// <summary>文件浏览器中单击文件夹直接进入；关闭时保持双击进入（默认）。</summary>
+    public bool OpenFoldersWithSingleClick { get; set; }
+
     /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
     public double AutoPlayToastDurationSeconds { get; set; } = 5;
 

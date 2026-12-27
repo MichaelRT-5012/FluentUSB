@@ -472,6 +472,21 @@
                                     </Grid>
                                 </Border>
 
+                                <Border Classes="RowCard" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Border Classes="RowIconChip"><TextBlock Text="&#xE8B7;" Classes="RowIcon"/></Border>
+                                        <StackPanel Grid.Column="1" Margin="20,0,16,0" Spacing="1"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="单击进入文件夹" Classes="RowLabel"/>
+                                            <TextBlock Text="关闭时为双击进入（默认）"
+                                                       Classes="Caption"/>
+                                        </StackPanel>
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding OpenFoldersWithSingleClick, Mode=TwoWay}"
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
                                 <Border Classes="SectionDivider"/>
 
                                 <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,4">
