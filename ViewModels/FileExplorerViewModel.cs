@@ -538,13 +538,14 @@ public partial class FileExplorerViewModel : ObservableObject
         {
             try
             {
-                if (!showHidden && IsHiddenOrSystem(info))
+                var hidden = IsHiddenOrSystem(info);
+                if (!showHidden && hidden)
                     continue;
 
                 if (info is DirectoryInfo directory)
-                    result.Add(new FileEntry(directory.FullName, directory.Name, true, directory.LastWriteTime, 0));
+                    result.Add(new FileEntry(directory.FullName, directory.Name, true, directory.LastWriteTime, 0, hidden));
                 else if (info is FileInfo file)
-                    result.Add(new FileEntry(file.FullName, file.Name, false, file.LastWriteTime, file.Length));
+                    result.Add(new FileEntry(file.FullName, file.Name, false, file.LastWriteTime, file.Length, hidden));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -35,13 +35,14 @@ public closed class FileListItem : ObservableObject;
 /// </summary>
 public sealed partial class FileEntry : FileListItem
 {
-    public FileEntry(string path, string name, bool isDirectory, DateTime modified, long size)
+    public FileEntry(string path, string name, bool isDirectory, DateTime modified, long size, bool isHidden = false)
     {
         Path = path;
         Name = name;
         IsDirectory = isDirectory;
         Modified = modified;
         Size = size;
+        IsHidden = isHidden;
 
         // 展示文本只依赖构造参数，提前算好：列表绑定时不必反复格式化与查扩展名
         ModifiedText = modified.ToString("yyyy/MM/dd HH:mm");
@@ -56,6 +57,9 @@ public sealed partial class FileEntry : FileListItem
     public string Name { get; }
 
     public bool IsDirectory { get; }
+
+    /// <summary>是否带隐藏或系统属性；显示隐藏文件时列表会将其略微变淡。</summary>
+    public bool IsHidden { get; }
 
     public DateTime Modified { get; }
 

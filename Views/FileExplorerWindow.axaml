@@ -381,6 +381,10 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
+        <!-- 隐藏/系统文件：内容略微变淡，与资源管理器一致 -->
+        <Style Selector="Grid.RowContent.hidden">
+            <Setter Property="Opacity" Value="0.6"/>
+        </Style>
 
         <!-- 分组标题行：整行可点，折叠时箭头转向 -->
         <Style Selector="Button.GroupHeader">
@@ -433,7 +437,8 @@
                     PointerMoved="OnRowPointerMoved"
                     PointerReleased="OnRowPointerReleased"
                     PointerCaptureLost="OnRowPointerCaptureLost">
-                <Grid Height="44" Margin="16,0" ColumnDefinitions="32,*">
+                <Grid Height="44" Margin="16,0" ColumnDefinitions="32,*"
+                      Classes="RowContent" Classes.hidden="{Binding IsHidden}">
                     <CheckBox Grid.Column="0" Classes="RowCheck"
                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
                               Click="OnRowCheckClick"
