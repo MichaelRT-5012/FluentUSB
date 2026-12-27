@@ -9,9 +9,9 @@ using FluentUSB.Services;
 namespace FluentUSB.Controls;
 
 /// <summary>
-/// 装饰性环境光斑：标准档绘制一层静态柔光，华丽档叠加两层缓慢漂移的柔光。
-/// 只用径向叠层纯绘制（不做离屏模糊），不参与命中测试；关闭档/远程环境/关闭系统动画时自动停用。
-/// 作为窗口内容的最底层子元素使用，放在其余内容之前即可。
+/// 装饰性环境光：两团柔和径向光晕（标准档一层静态，华丽档两层）。
+/// 只用径向渐变绘制（没有分层色带与线条），华丽档让光晕极缓慢地平移并轻微呼吸缩放；
+/// 窗口失焦或关闭系统动画时停止变化。作为窗口内容最底层子元素使用，放在其余内容之前。
 /// </summary>
 public sealed class AmbientGlow : Control
 {
@@ -23,7 +23,7 @@ public sealed class AmbientGlow : Control
         IsHitTestVisible = false;
         ClipToBounds = true;
 
-        // 20fps 低频漂移，避免持续重绘占用 GPU
+        // 20fps 低频刷新，避免持续重绘占用 GPU
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _timer.Tick += (_, _) =>
         {
@@ -34,11 +34,14 @@ public sealed class AmbientGlow : Control
                 return;
             }
 
-            // 窗口失焦或最小化时暂停漂移
+            // 窗口失焦或最小化时暂停变化
             if (TopLevel.GetTopLevel(this) is Window { IsActive: false })
                 return;
 
-            _phase += 0.025;
+            _phase += 0.05;
+            if (_phase >= 1000)
+                _phase -= 1000;
+
             InvalidateVisual();
         };
 
@@ -88,35 +91,56 @@ public sealed class AmbientGlow : Control
             return;
 
         var solid = SettingsStore.Current.Backdrop == BackdropKind.Solid;
-        var strength = (level == VisualEffectsLevel.Deluxe ? 1.0 : 0.55) * (solid ? 0.45 : 1.0);
-        var drift = level == VisualEffectsLevel.Deluxe && VisualEffectsService.AnimationsEnabled ? _phase : 0;
-        var radius = Math.Max(width, height) * 0.62;
+        var strength = (level == VisualEffectsLevel.Deluxe ? 1.0 : 0.5) * (solid ? 0.35 : 1.0);
         var accent = Color.FromRgb(0x1E, 0x90, 0xFF);
         var light = Color.FromRgb(0x5C, 0xC8, 0xFF);
 
-        DrawBlob(context,
-            new Point(width * (0.16 + 0.05 * Math.Sin(drift)), height * (0.10 + 0.04 * Math.Cos(drift * 0.8))),
-            radius, accent, 0.11 * strength);
+        // 华丽档：极慢的平移（约 60 秒周期）与轻微呼吸缩放（约 50 秒周期）
+        var phase = level == VisualEffectsLevel.Deluxe && VisualEffectsService.AnimationsEnabled ? _phase : 0;
+        var driftX = Math.Sin(phase * 0.10) * 0.04;
+        var driftY = Math.Cos(phase * 0.08) * 0.03;
+        var breathe = 1 + Math.Sin(phase * 0.12) * 0.06;
 
-        if (level == VisualEffectsLevel.Deluxe)
-        {
-            DrawBlob(context,
-                new Point(width * (0.86 + 0.05 * Math.Cos(drift * 0.7)), height * (0.90 + 0.04 * Math.Sin(drift))),
-                radius * 0.85, light, 0.08 * strength);
-        }
+        var mainCenter = new Point(width * (0.20 + driftX), height * (0.12 + driftY));
+        var mainRadius = Math.Max(width, height) * 0.62 * breathe;
+        DrawBloom(context, width, height, mainCenter, mainRadius, accent, 0.085 * strength);
+
+        if (level < VisualEffectsLevel.Deluxe)
+            return;
+
+        var secondaryCenter = new Point(width * (0.84 - driftX * 0.8), height * (0.90 - driftY * 0.8));
+        var secondaryRadius = Math.Max(width, height) * 0.56 * (2 - breathe);
+        DrawBloom(context, width, height, secondaryCenter, secondaryRadius, light, 0.065 * strength);
     }
 
-    private static void DrawBlob(DrawingContext context, Point center, double radius, Color color, double alpha)
+    private static void DrawBloom(
+        DrawingContext context, double width, double height, Point center, double radius, Color color, double alpha)
     {
-        const int layers = 9;
-        for (var i = 0; i < layers; i++)
+        if (alpha <= 0.004)
+            return;
+
+        var centerX = Math.Clamp(center.X / width, -0.5, 1.5);
+        var centerY = Math.Clamp(center.Y / height, -0.5, 1.5);
+        var radiusX = radius / width;
+        var radiusY = radius / height;
+
+        var brush = new RadialGradientBrush
         {
-            var t = 1.0 - (double)i / layers;
-            var r = radius * t;
-            var a = alpha * (1.0 - t + 1.0 / layers) * 0.55;
-            var brush = new SolidColorBrush(Color.FromArgb(
-                (byte)Math.Clamp(a * 255, 0, 255), color.R, color.G, color.B));
-            context.DrawEllipse(brush, null, center, r, r);
-        }
+            Center = new RelativePoint(centerX, centerY, RelativeUnit.Relative),
+            GradientOrigin = new RelativePoint(centerX, centerY, RelativeUnit.Relative),
+            RadiusX = new RelativeScalar(radiusX, RelativeUnit.Relative),
+            RadiusY = new RelativeScalar(radiusY, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(ToByte(alpha), color.R, color.G, color.B), 0),
+                new GradientStop(Color.FromArgb(ToByte(alpha * 0.55), color.R, color.G, color.B), 0.35),
+                new GradientStop(Color.FromArgb(ToByte(alpha * 0.18), color.R, color.G, color.B), 0.7),
+                new GradientStop(Color.FromArgb(0, color.R, color.G, color.B), 1),
+            },
+        };
+
+        context.DrawRectangle(brush, null, new Rect(0, 0, width, height));
     }
+
+    private static byte ToByte(double value) => (byte)Math.Clamp(value * 255, 0, 255);
 }

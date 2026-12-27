@@ -67,6 +67,7 @@
                         <GradientStop Color="#0F000000" Offset="1"/>
                     </LinearGradientBrush>
                     <SolidColorBrush x:Key="FxCardBackgroundBrush" Color="#99FFFFFF" />
+                    <SolidColorBrush x:Key="FxNavSelectedBackgroundBrush" Color="#CCFFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <!-- 强调色：DodgerBlue（暗色下保持一致，与 ClassIsland 相同） -->
@@ -107,6 +108,7 @@
                         <GradientStop Color="#0F000000" Offset="1"/>
                     </LinearGradientBrush>
                     <SolidColorBrush x:Key="FxCardBackgroundBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="FxNavSelectedBackgroundBrush" Color="#38FFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>

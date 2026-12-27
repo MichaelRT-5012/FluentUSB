@@ -163,7 +163,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="FontSize" Value="14"/>
             <Setter Property="Transitions">
                 <Transitions>
@@ -175,7 +175,8 @@
             <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/>
         </Style>
         <Style Selector="Button.Nav.selected /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource FxNavSelectedBackgroundBrush}"/>
+            <Setter Property="CornerRadius" Value="6"/>
         </Style>
 
         <Style Selector="TextBlock.NavGroup">
@@ -235,12 +236,31 @@
         <Style Selector="Window.fx-hover Button.CardButton:pointerover">
             <Setter Property="RenderTransform" Value="translateY(-1px)"/>
         </Style>
-        <!-- 导航选中指示条发光 -->
+        <!-- 导航选中指示条微光 -->
         <Style Selector="Window.fx-standard Border#NavIndicator">
-            <Setter Property="BoxShadow" Value="0 0 8 0 #991E90FF"/>
+            <Setter Property="BoxShadow" Value="0 0 6 0 #661E90FF"/>
         </Style>
         <Style Selector="Window.fx-deluxe Border#NavIndicator">
-            <Setter Property="BoxShadow" Value="0 0 12 0 #CC1E90FF"/>
+            <Setter Property="BoxShadow" Value="0 0 8 0 #801E90FF"/>
+        </Style>
+        <!-- 选中导航项的圆角发光底板：放在导航按钮下层，随选中项移动（选中态效果，触屏同样适用） -->
+        <Style Selector="Border#NavSelectionGlow">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Window.fx-light Border#NavSelectionGlow">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="{DynamicResource FxNavSelectedBackgroundBrush}"/>
+            <Setter Property="BoxShadow" Value="0 1 6 -1 #1A000000, 0 0 8 0 #261E90FF"/>
+        </Style>
+        <Style Selector="Window.fx-standard Border#NavSelectionGlow">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="{DynamicResource FxNavSelectedBackgroundBrush}"/>
+            <Setter Property="BoxShadow" Value="0 2 8 -2 #26000000, 0 0 10 0 #401E90FF"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border#NavSelectionGlow">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Background" Value="{DynamicResource FxNavSelectedBackgroundBrush}"/>
+            <Setter Property="BoxShadow" Value="0 2 10 -2 #33000000, 0 0 12 0 #591E90FF"/>
         </Style>
         <!-- 内容滚动后页头浮现分隔线 -->
         <Style Selector="Window.fx-standard Border#PageHeader.scrolled">
@@ -276,6 +296,11 @@
                     </StackPanel>
 
                     <Grid x:Name="NavLayer" Grid.Row="1">
+                        <!-- 选中项发光底板：位于按钮下层，圆角与选中项一致 -->
+                        <Border x:Name="NavSelectionGlow"
+                                CornerRadius="6"
+                                HorizontalAlignment="Left" VerticalAlignment="Top"
+                                IsHitTestVisible="False"/>
                         <StackPanel Spacing="2" VerticalAlignment="Top">
                             <TextBlock Text="个性化" Classes="NavGroup"/>
                             <Button x:Name="NavAppearance" Classes="Nav"

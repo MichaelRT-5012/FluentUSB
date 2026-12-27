@@ -227,6 +227,15 @@ public partial class SettingsWindow : Window, IAppearanceHost
     {
         var target = NavButton(_viewModel?.SectionIndex ?? 1);
 
+        // 把发光底板对齐到当前选中项（圆角矩形，比按钮本体略靠下层）
+        if (target.TranslatePoint(new Point(0, 0), NavLayer) is { } origin
+            && target.Bounds.Width > 0 && target.Bounds.Height > 0)
+        {
+            NavSelectionGlow.Width = target.Bounds.Width;
+            NavSelectionGlow.Height = target.Bounds.Height;
+            NavSelectionGlow.Margin = new Thickness(origin.X, origin.Y, 0, 0);
+        }
+
         // 按实际布局取目标项中心，导航项之间插入分组标题也不会错位
         var center = target.TranslatePoint(new Point(0, target.Bounds.Height / 2), NavLayer)?.Y ?? 0;
         _indicatorTarget = Math.Max(0, center - NavIndicator.Height / 2);
