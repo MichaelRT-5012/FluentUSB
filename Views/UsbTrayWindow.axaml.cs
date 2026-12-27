@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using FluentUSB.Services;
 using FluentUSB.ViewModels;
 
 namespace FluentUSB.Views;
@@ -30,6 +31,7 @@ public partial class UsbTrayWindow : Window
     public UsbTrayWindow()
     {
         InitializeComponent();
+        VisualEffectsService.Attach(this);
 
         Opened += OnOpened;
         // 点到浮层外侧或别的窗口时自动收起

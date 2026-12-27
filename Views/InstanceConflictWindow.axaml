@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="using:FluentUSB.Controls"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d" d:DesignWidth="460"
@@ -16,12 +17,20 @@
         TransparencyLevelHint="Transparent"
         TextOptions.TextRenderingMode="Antialias">
 
+    <Window.Styles>
+        <Style Selector="Window.fx-light Border#Surface">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+    </Window.Styles>
+
     <Border x:Name="Surface"
             Background="Transparent"
             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
             BorderThickness="1"
             Padding="24">
         <Grid RowDefinitions="Auto,Auto,Auto">
+            <!-- 环境光斑：位于内容最底层 -->
+            <controls:AmbientGlow Grid.RowSpan="3"/>
 
             <!-- 应用标识 + 说明 -->
             <Grid ColumnDefinitions="Auto,*">

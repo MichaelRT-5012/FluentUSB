@@ -2,6 +2,7 @@ using System;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using FluentUSB.Services;
 
 namespace FluentUSB.Views;
 
@@ -12,6 +13,7 @@ public partial class MessageWindow : Window
     public MessageWindow()
     {
         InitializeComponent();
+        VisualEffectsService.Attach(this);
     }
 
     public MessageWindow(string title, string message)

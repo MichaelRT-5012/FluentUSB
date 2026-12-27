@@ -22,6 +22,7 @@ public partial class MainWindow : Window, IAppearanceHost
 
         // 底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);
+        VisualEffectsService.Attach(this);
 
         // 用隧道事件计数：按钮会吃掉冒泡事件，但隧道阶段仍能收到每一次点击
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel);

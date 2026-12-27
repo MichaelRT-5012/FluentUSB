@@ -1,6 +1,6 @@
 # FluentUSB 项目交接说明
 
-> 更新日期：2026-12-26　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
+> 更新日期：2026-12-27　维护者交接文档，面向下一位接手的人 / Agent。当前提交以 `git log -1` 为准。
 
 ---
 
@@ -40,6 +40,7 @@ App.axaml(.cs)             应用资源/全局样式；托盘、窗口生命周�
 Controls/
   IntroAnimation.cs        设置页/主窗口的错峰上滑入场动画（附加属性）
   ComboPopupMotion.cs      ComboBox 下拉浮层动画（逐帧透明度+缩放）
+  AmbientGlow.cs           窗口底层环境光（径向柔光；华丽档极慢平移与呼吸缩放）
   ValueSlider.axaml       带数值显示的滑块
 Models/
   AppSettings.cs           可持久化设置（外观、弹窗、启动、托盘、更新等）
@@ -70,6 +71,7 @@ Services/
   ToastZOrderKeeper.cs     提示弹窗层级（普通/置顶/UIA）与置顶保持
   UiaAccessService.cs      便携版 UIA 置顶一次性准备（Program Files 副本 + 清单 + 自签证书）
   ShellThumbnailService.cs Windows Shell 缩略图提取（STA 后台线程、队列、缓存）
+  VisualEffectsService.cs  视觉效果档位解析、系统/远程/触屏检测与窗口效果接入
 ViewModels/
   MainWindowViewModel.cs   已连接 U 盘列表、空状态、状态文案、示例盘入口
   FileExplorerViewModel.cs 文件浏览、选择、排序/分组、剪贴板、复制移动与拖放
@@ -480,3 +482,26 @@ Rename-Item out/win-x64/FluentUSB.exe "FluentUSB-<tag>-win-x64.exe"
 
 - 普通调试与发布不要传 `-p:EnableUIAccess=true`；`app.uia.manifest` 仅用于构建带 `uiAccess` 清单的 UIA 版本，且必须签名并放在 Program Files 等安全目录，否则系统会拒绝启动。
 - 自动更新在 UIA 置顶模式下会通过 `UiaAccessService.InstallSignedCopy` 自动重新签名并更新 UIA 副本（见 7.5）；带 `uiAccess` 清单的副本只放在 Program Files，便携路径始终保留普通未签名 exe。若 UIA 准备失败（取消 UAC 等），更新页会提示错误，仍可在设置里点「重新准备」恢复。
+
+### 8.4 界面视觉效果档位（2026-12-27）
+
+相关文件：
+
+| 文件 | 职责 |
+|---|---|
+| `Models/AppSettings.cs` | `VisualEffectsLevel`（Off / Light / Standard / Deluxe）与 `VisualEffects` 设置项（默认 Standard） |
+| `Services/SettingsStore.cs` | `VisualEffectsChanged` 事件、`NotifyVisualEffects()` 与枚举清洗 |
+| `Services/VisualEffectsService.cs` | 档位解析与自动降级、窗口样式类（`fx-off` / `fx-light` / `fx-standard` / `fx-deluxe` / `fx-hover` / `fx-touch` / `fx-anim` / `fx-no-anim`）、触屏按压反馈、华丽档鼠标跟随高光、开关脉冲 |
+| `Controls/AmbientGlow.cs` | 窗口底层环境光：两团径向渐变柔光（标准一层 / 华丽两层），华丽档极缓慢平移并轻微呼吸缩放；无分层色带、无线条与离屏模糊，失焦暂停 |
+| `App.axaml` | 主题资源 `FxCardStrokeBrush`（高光描边）与 `FxCardBackgroundBrush`（玻璃卡片底色）；触屏命中区样式 |
+| `Controls/IntroAnimation.cs` | 关闭档或系统关闭动画时直接显示；华丽档入场附加 0.985→1 缩放 |
+| `ViewModels/SettingsViewModel.cs` / `Views/SettingsWindow.axaml(.cs)` | 设置 → 外观「视觉效果」分组（装饰效果下拉 + 档位说明 + 降级小字）、图标底板、卡片高光/悬停浮起、导航指示条与选中项发光投影、滚动页头分隔线、环境光 |
+| `Views/MainWindow.axaml`、`OobeWindow.axaml`、`FileExplorerWindow.axaml`、`UsbToastWindow.axaml`、`UpdateToastWindow.axaml`、`PresenterToastWindow.axaml`、`UsbTrayWindow.axaml`、`InstanceConflictWindow.axaml`、`PresenterBaselineWindow.axaml` | 接入 `VisualEffectsService.Attach(this)`，按窗口类应用卡片高光/浮起/玻璃底/弹窗光晕/环境光斑 |
+
+档位与降级规则：
+
+- 四档：**关闭**（仅基础底色与文字）、**轻量**（高光描边、图标底板、渐变分隔线、选中导航项白色高亮与轻发光投影）、**标准**（悬停浮起+柔影、指示条微光、开关脉冲、轻量动效、一层静态光斑、选中导航项增强发光投影）、**华丽**（常驻卡片轻影、两层漂移光斑、跟随高光、玻璃卡片、弹窗强调色光晕、入场缩放）。
+- 生效档位 = 用户档位叠加环境限制：远程桌面会话封顶到轻量；系统「动画效果」关闭时保留静态档位但停用动效；触屏不降档，仅把悬停类效果替换为按压反馈（卡片按下 0.985 缩放、开关脉冲）。
+- 设置页「装饰效果」下方显示 `VisualEffectsService.NoteText` 小字说明当前精简了什么（远程桌面 / 系统关闭动画 / 触屏替换悬停）。
+- 所有装饰只使用渐变、`BoxShadow` 与纯绘制，不使用大面积 `BlurEffect` / `DropShadowEffect`；跟随高光只作用于指针下的一张卡片并节流到约 30fps，触屏/关闭动画时禁用；环境光为径向渐变柔光，华丽档极慢平移与呼吸缩放（20fps，失焦暂停）。
+- 触屏样式：`Window.fx-touch` 下 `ToggleSwitch` 命中区放大到 48×44、`ComboBox` 最小高度 40。

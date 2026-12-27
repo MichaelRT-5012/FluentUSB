@@ -79,12 +79,35 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+
+        <!-- ===== 视觉效果档位 ===== -->
+        <Style Selector="Window.fx-light Border.DriveCard">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border.DriveCard">
+            <Setter Property="Background" Value="{DynamicResource FxCardBackgroundBrush}"/>
+            <Setter Property="BoxShadow" Value="0 2 8 -2 #14000000"/>
+        </Style>
+        <Style Selector="Window.fx-hover Border.DriveCard">
+            <Setter Property="RenderTransform" Value="translateY(0px)"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="00:00:00.14" Easing="CubicEaseOut"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Window.fx-hover Border.DriveCard:pointerover">
+            <Setter Property="RenderTransform" Value="translateY(-1px)"/>
+            <Setter Property="BoxShadow" Value="0 6 16 -6 #26000000"/>
+        </Style>
     </Window.Styles>
 
     <!-- 卡片底色叠在系统背景效果之上：避免壁纸背景下文字看不清 -->
     <Border x:Name="Surface" Background="Transparent">
         <Grid RowDefinitions="Auto,Auto,*" Margin="20,18,20,14"
               controls:IntroAnimation.Enabled="True">
+            <!-- 环境光斑：位于内容最底层 -->
+            <controls:AmbientGlow Grid.RowSpan="3"/>
 
             <!-- 应用标识 + 监听状态 -->
             <Grid ColumnDefinitions="Auto,*,Auto">

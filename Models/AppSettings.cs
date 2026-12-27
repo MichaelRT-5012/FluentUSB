@@ -45,6 +45,22 @@ public enum AppTheme
     Light,
 }
 
+/// <summary>界面视觉效果档位（高光、阴影、发光与环境光等装饰效果）。</summary>
+public enum VisualEffectsLevel
+{
+    /// <summary>关闭：只保留基础底色与文字。</summary>
+    Off,
+
+    /// <summary>轻量：高光描边、图标底色等纯绘制效果，无阴影与动效。</summary>
+    Light,
+
+    /// <summary>标准：加入悬停浮起、局部发光与轻量动效。</summary>
+    Standard,
+
+    /// <summary>华丽：环境光斑、跟随高光、玻璃卡片与完整动效。</summary>
+    Deluxe,
+}
+
 /// <summary>单击托盘图标时执行的操作。</summary>
 public enum TrayClickAction
 {
@@ -116,6 +132,9 @@ public sealed class AppSettings
 
     /// <summary>主题偏好。</summary>
     public AppTheme Theme { get; set; } = AppTheme.System;
+
+    /// <summary>界面视觉效果档位（高光、阴影、发光与环境光等装饰效果）。</summary>
+    public VisualEffectsLevel VisualEffects { get; set; } = VisualEffectsLevel.Standard;
 
     /// <summary>插入弹窗停靠的角落。</summary>
     public PopupCorner PopupPosition { get; set; } = PopupCorner.BottomRight;

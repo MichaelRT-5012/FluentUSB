@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using FluentUSB.Services;
 
 namespace FluentUSB.Views;
 
@@ -9,6 +10,7 @@ public partial class UiaGuideWindow : Window
     public UiaGuideWindow()
     {
         InitializeComponent();
+        VisualEffectsService.Attach(this);
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e) => Close(false);

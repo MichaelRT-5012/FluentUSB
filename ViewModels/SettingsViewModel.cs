@@ -124,6 +124,7 @@ public partial class SettingsViewModel : ObservableObject
         _showToastOnArrival = settings.ShowToastOnDriveArrival;
         _autoPlayOnDriveArrival = settings.AutoPlayOnDriveArrival;
         _showFileThumbnails = settings.ShowFileThumbnails;
+        _visualEffectsIndex = (int)settings.VisualEffects;
         _autoPlayToastDurationSeconds = settings.AutoPlayToastDurationSeconds;
         _presenterToastDurationSeconds = settings.PresenterToastDurationSeconds;
         _trayClickIndex = (int)settings.TrayClickAction;
@@ -193,6 +194,36 @@ public partial class SettingsViewModel : ObservableObject
     /// <summary>文件浏览器中是否为文件显示缩略图。</summary>
     [ObservableProperty]
     private bool _showFileThumbnails;
+
+    /// <summary>视觉效果档位：0 关闭 / 1 轻量 / 2 标准 / 3 华丽。</summary>
+    [ObservableProperty]
+    private int _visualEffectsIndex;
+
+    public string VisualEffectsDescription => VisualEffectsIndex switch
+    {
+        (int)VisualEffectsLevel.Off => "仅保留基础底色与文字，不启用装饰效果",
+        (int)VisualEffectsLevel.Light => "高光描边、图标底色等纯绘制效果",
+        (int)VisualEffectsLevel.Standard => "加入悬停浮起、局部发光与轻量动效",
+        _ => "环境光斑、跟随高光、玻璃卡片与完整动效",
+    };
+
+    /// <summary>当前环境自动精简效果时的说明文字（远程桌面/关闭系统动画/触屏）。</summary>
+    public string VisualEffectsNote => VisualEffectsService.NoteText;
+
+    /// <summary>窗口激活或环境变化后刷新降级说明。</summary>
+    public void RefreshVisualEffectsNote() => OnPropertyChanged(nameof(VisualEffectsNote));
+
+    partial void OnVisualEffectsIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(VisualEffectsDescription));
+        OnPropertyChanged(nameof(VisualEffectsNote));
+
+        if (_synchronizing || !Enum.IsDefined(typeof(VisualEffectsLevel), value))
+            return;
+
+        SettingsStore.Current.VisualEffects = (VisualEffectsLevel)value;
+        SettingsStore.NotifyVisualEffects();
+    }
 
     /// <summary>自动播放成功后的提示弹窗停留时长（秒）。</summary>
     [ObservableProperty]
@@ -659,6 +690,7 @@ public partial class SettingsViewModel : ObservableObject
         PresenterToastEnabled = defaults.PresenterToastEnabled;
         AutoPlayOnDriveArrival = defaults.AutoPlayOnDriveArrival;
         ShowFileThumbnails = defaults.ShowFileThumbnails;
+        VisualEffectsIndex = (int)defaults.VisualEffects;
         AutoPlayToastDurationSeconds = defaults.AutoPlayToastDurationSeconds;
         PresenterToastDurationSeconds = defaults.PresenterToastDurationSeconds;
         TrayClickIndex = (int)defaults.TrayClickAction;
@@ -689,6 +721,7 @@ public partial class SettingsViewModel : ObservableObject
         SettingsStore.NotifyToast();
         SettingsStore.NotifyZOrder();
         SettingsStore.NotifyThumbnail();
+        SettingsStore.NotifyVisualEffects();
     }
 
     private void SelectBackdrop(BackdropKind kind)

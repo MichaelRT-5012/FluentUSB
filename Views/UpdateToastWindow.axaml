@@ -27,6 +27,13 @@
                 </Transitions>
             </Setter>
         </Style>
+        <Style Selector="Window.fx-standard Border#RootCard">
+            <Setter Property="BorderBrush" Value="{DynamicResource FxCardStrokeBrush}"/>
+            <Setter Property="BoxShadow" Value="0 8 24 -8 #66000000"/>
+        </Style>
+        <Style Selector="Window.fx-deluxe Border#RootCard">
+            <Setter Property="BoxShadow" Value="0 8 24 -8 #66000000, 0 0 20 -2 #331E90FF"/>
+        </Style>
         <Style Selector="Border#RootCard.Show">
             <Setter Property="Opacity" Value="1"/>
         </Style>

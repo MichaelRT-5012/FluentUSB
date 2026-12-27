@@ -186,6 +186,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
         // 底色由 BackdropService 统一管理，避免主题切换时被主题资源覆盖
         BackdropService.ApplySurface(this);
+        VisualEffectsService.Attach(this);
 
         _viewModel = new FileExplorerViewModel(drive, isSystemLocation);
         DataContext = _viewModel;
