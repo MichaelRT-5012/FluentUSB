@@ -198,10 +198,12 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         SortPopup.PlacementTarget = SortMenuButton;
         ViewPopup.PlacementTarget = ViewMenuButton;
         RowMenuPopup.PlacementTarget = this;
+        PendingPopup.PlacementTarget = PendingButton;
 
         // 通过点击空白处收起时，同步复位按钮的激活态
         SortPopup.Closed += (_, _) => SortMenuButton.Classes.Set("open", false);
         ViewPopup.Closed += (_, _) => ViewMenuButton.Classes.Set("open", false);
+        PendingPopup.Closed += (_, _) => PendingButton.Classes.Set("open", false);
 
         _viewModel.Rebuilt += OnListRebuilt;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -294,6 +296,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             SortPopup.IsOpen = false;
             ViewPopup.IsOpen = false;
             RowMenuPopup.IsOpen = false;
+            PendingPopup.IsOpen = false;
         };
     }
 
@@ -700,9 +703,16 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
 
     private async void OnCopyToChosenLocationClick(object? sender, RoutedEventArgs e)
     {
+        var path = await PickCopyTargetDirectoryAsync();
+        if (path is not null)
+            await CopySelectionToAsync(path);
+    }
+
+    private async Task<string?> PickCopyTargetDirectoryAsync()
+    {
         var provider = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (provider is null)
-            return;
+            return null;
 
         // 优先用本次运行上次选择的位置，其次用主窗口打开位置，最后退回桌面
         var startPath = _lastCopyTargetDirectory;
@@ -737,18 +747,92 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         catch (Exception ex)
         {
             Log.Error("选择复制目标文件夹失败", ex);
-            return;
+            return null;
         }
 
         if (folders.Count == 0)
-            return;
+            return null;
 
         var path = folders[0].TryGetLocalPath();
         if (string.IsNullOrWhiteSpace(path))
-            return;
+            return null;
 
         _lastCopyTargetDirectory = path;
-        await CopySelectionToAsync(path);
+        return path;
+    }
+
+    // ---------- 待复制列表（跨文件夹收集后批量复制） ----------
+
+    private void OnPendingCopiesClick(object? sender, RoutedEventArgs e)
+    {
+        SortPopup.IsOpen = false;
+        ViewPopup.IsOpen = false;
+        PendingPopup.IsOpen = !PendingPopup.IsOpen;
+        PendingButton.Classes.Set("open", PendingPopup.IsOpen);
+    }
+
+    private void OnRemovePendingCopyClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: PendingCopyItem item })
+            _viewModel.RemovePendingCopyCommand.Execute(item);
+    }
+
+    private async void OnCopyPendingToDesktopClick(object? sender, RoutedEventArgs e)
+    {
+        PendingPopup.IsOpen = false;
+        await CopyPendingCopiesToAsync(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+    }
+
+    private async void OnCopyPendingToChosenLocationClick(object? sender, RoutedEventArgs e)
+    {
+        PendingPopup.IsOpen = false;
+        var path = await PickCopyTargetDirectoryAsync();
+        if (path is not null)
+            await CopyPendingCopiesToAsync(path);
+    }
+
+    private async void OnCopyPendingToUsbClick(object? sender, RoutedEventArgs e)
+    {
+        PendingPopup.IsOpen = false;
+        var app = Application.Current as App;
+        var drives = app?.GetConnectedUsbDrives() ?? [];
+
+        if (drives.Count == 0)
+        {
+            app?.ShowMessage("无法复制", "当前没有可用的 U 盘，请先插入 U 盘。", this);
+            return;
+        }
+
+        if (drives.Count == 1)
+        {
+            await CopyPendingCopiesToAsync(drives[0].RootPath);
+            return;
+        }
+
+        var flyout = new MenuFlyout();
+        foreach (var drive in drives)
+        {
+            var item = new MenuItem { Header = $"{drive.DisplayName} ({drive.DriveLetter})" };
+            item.Click += async (_, _) => await CopyPendingCopiesToAsync(drive.RootPath);
+            flyout.Items.Add(item);
+        }
+
+        flyout.ShowAt(PendingButton);
+    }
+
+    private async Task CopyPendingCopiesToAsync(string targetDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(targetDirectory) || !Directory.Exists(targetDirectory))
+        {
+            (Application.Current as App)?.ShowMessage(
+                "无法复制", $"目标位置不存在：{targetDirectory}", this);
+            return;
+        }
+
+        var completed = await _viewModel.CopyPendingCopiesToAsync(targetDirectory);
+        if (!completed)
+            Log.Info($"待复制列表复制未开始或未完成：目标={targetDirectory}");
     }
 
     private async void OnCopyToUsbClick(object? sender, RoutedEventArgs e)
@@ -1714,6 +1798,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private void OnSortMenuClick(object? sender, RoutedEventArgs e)
     {
         ViewPopup.IsOpen = false;
+        PendingPopup.IsOpen = false;
         SortPopup.IsOpen = !SortPopup.IsOpen;
         SortMenuButton.Classes.Set("open", SortPopup.IsOpen);
     }
@@ -1721,6 +1806,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     private void OnViewMenuClick(object? sender, RoutedEventArgs e)
     {
         SortPopup.IsOpen = false;
+        PendingPopup.IsOpen = false;
         ViewPopup.IsOpen = !ViewPopup.IsOpen;
         ViewMenuButton.Classes.Set("open", ViewPopup.IsOpen);
     }
@@ -1733,6 +1819,7 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             SortPopup.IsOpen = false;
             ViewPopup.IsOpen = false;
             RowMenuPopup.IsOpen = false;
+            PendingPopup.IsOpen = false;
             SortMenuButton.Classes.Set("open", false);
             ViewMenuButton.Classes.Set("open", false);
         }, DispatcherPriority.Background);

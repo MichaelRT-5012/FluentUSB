@@ -94,7 +94,7 @@ public sealed partial class FileEntry : FileListItem
     [ObservableProperty]
     private bool _isSelected;
 
-    private static string GlyphOf(string name, bool isDirectory)
+    internal static string GlyphOf(string name, bool isDirectory)
     {
         if (isDirectory)
             return "\uE8B7";
