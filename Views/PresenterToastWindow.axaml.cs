@@ -24,7 +24,7 @@ public enum PresenterToastAction
 /// <summary>
 /// 识别到新增翻页笔/键盘设备时的提示浮窗。
 /// 外观（卡片/整窗、背景、浓度、主题、停靠位置、停留时长）与插入 U 盘弹窗共用设置；
-/// 主操作是打开 PowerPoint，其余操作收在「更多」菜单里，保持布局简洁。
+/// 所有操作收在「更多操作」菜单里，让「翻页笔已连接」标题占据视觉主体。
 /// </summary>
 public partial class PresenterToastWindow : Window, IAppearanceHost
 {
@@ -126,7 +126,7 @@ public partial class PresenterToastWindow : Window, IAppearanceHost
         if (windowStyle)
         {
             Width = 344;
-            Height = 120;
+            Height = 70;
             RootCard.Margin = default;
             RootCard.CornerRadius = default;
             RootCard.BorderThickness = default;
@@ -135,7 +135,7 @@ public partial class PresenterToastWindow : Window, IAppearanceHost
         else
         {
             Width = 360;
-            Height = 136;
+            Height = 88;
             RootCard.Margin = new Thickness(8);
             RootCard.CornerRadius = new CornerRadius(8);
             RootCard.BorderThickness = new Thickness(1);
