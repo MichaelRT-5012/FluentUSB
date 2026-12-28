@@ -336,6 +336,8 @@ public partial class FileExplorerViewModel : ObservableObject
 
         _currentPath = path;
         _collapsedGroups.Clear();
+        // 勾选只作用于当前目录：切换目录时清空勾选，跨目录批量收集改用「待复制列表」
+        _selectedPaths.Clear();
         await LoadDirectoryAsync(FileListChangeKind.Navigation);
         RaiseNavigationStates();
     }
@@ -381,9 +383,6 @@ public partial class FileExplorerViewModel : ObservableObject
     /// </summary>
     private async Task LoadDirectoryAsync(FileListChangeKind kind)
     {
-        // 先把当前目录的勾选状态并入跨目录集合，重建后再按路径恢复
-        SyncSelectionFromCurrentEntries();
-
         // 首次进入目录时先不显示"此文件夹为空"，等后台读完再判断
         if (_entries.Count == 0 && !_isLoading)
         {
@@ -423,7 +422,10 @@ public partial class FileExplorerViewModel : ObservableObject
         _entries = entries;
         _selectionAnchor = null;
 
-        // 勾选只在关闭窗口或点击「取消」时清空：切换目录、刷新、排序、显示隐藏文件都保持
+        // 勾选仅属于当前目录：刷新、排序、显示隐藏文件时按路径恢复，
+        // 已不在当前列表中的路径（被删除或隐藏）同步剔除，保证「取消」按钮与批量操作状态一致
+        var presentPaths = new HashSet<string>(_entries.Select(e => e.Path), StringComparer.OrdinalIgnoreCase);
+        _selectedPaths.RemoveWhere(path => !presentPaths.Contains(path));
         foreach (var entry in _entries)
             entry.IsSelected = _selectedPaths.Contains(entry.Path);
 
@@ -629,7 +631,7 @@ public partial class FileExplorerViewModel : ObservableObject
         RaiseCommandStates();
     }
 
-    /// <summary>顶部菜单「取消」：清空所有已勾选项目（含其它目录记住的勾选）。</summary>
+    /// <summary>顶部菜单「取消」：清空当前勾选项目。</summary>
     [RelayCommand]
     private void CancelSelection() => ClearSelection();
 
@@ -660,6 +662,115 @@ public partial class FileExplorerViewModel : ObservableObject
     }
 
     private List<FileEntry> SelectedEntries => _entries.Where(e => e.IsSelected).ToList();
+
+    // ---------- 待复制列表（跨文件夹收集，用于批量复制） ----------
+
+    /// <summary>待复制列表：跨文件夹收集要一起复制的项目，随窗口会话保存。</summary>
+    public ObservableCollection<PendingCopyItem> PendingCopies { get; } = [];
+
+    public bool CanUsePendingCopies => !Drive.IsDemo;
+
+    public bool HasPendingCopies => PendingCopies.Count > 0;
+
+    public bool IsPendingCopiesEmpty => PendingCopies.Count == 0;
+
+    public int PendingCopiesCount => PendingCopies.Count;
+
+    public string PendingCopiesTitle =>
+        HasPendingCopies ? $"待复制列表（{PendingCopies.Count} 项）" : "待复制列表";
+
+    [RelayCommand(CanExecute = nameof(CanAddToPendingCopies))]
+    private void AddSelectionToPendingCopies()
+    {
+        if (!CanAddToPendingCopies())
+            return;
+
+        foreach (var entry in SelectedEntries)
+        {
+            if (PendingCopies.Any(p => string.Equals(p.Path, entry.Path, StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            PendingCopies.Add(new PendingCopyItem(
+                entry.Path,
+                entry.Name,
+                Path.GetDirectoryName(entry.Path) ?? string.Empty,
+                entry.IsDirectory));
+        }
+
+        // 已加入待复制列表的当前勾选清空，方便继续浏览其它文件夹收集
+        ClearSelection();
+        NotifyPendingCopiesChanged();
+    }
+
+    private bool CanAddToPendingCopies() =>
+        IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible && _entries.Any(e => e.IsSelected);
+
+    [RelayCommand]
+    private void RemovePendingCopy(PendingCopyItem? item)
+    {
+        if (item is not null && PendingCopies.Remove(item))
+            NotifyPendingCopiesChanged();
+    }
+
+    [RelayCommand]
+    private void ClearPendingCopies()
+    {
+        if (PendingCopies.Count == 0)
+            return;
+
+        PendingCopies.Clear();
+        NotifyPendingCopiesChanged();
+    }
+
+    /// <summary>
+    /// 把待复制列表中的全部项目复制到指定目录。
+    /// 全部成功才清空列表；取消或部分失败时保留，便于重试。
+    /// </summary>
+    public async Task<bool> CopyPendingCopiesToAsync(string targetDirectory)
+    {
+        if (IsOperationInProgress || IsConflictPromptVisible || string.IsNullOrWhiteSpace(targetDirectory))
+            return false;
+
+        if (PendingCopies.Count == 0)
+            return false;
+
+        var missing = PendingCopies
+            .Where(p => !File.Exists(p.Path) && !Directory.Exists(p.Path))
+            .ToList();
+
+        foreach (var item in missing)
+            PendingCopies.Remove(item);
+
+        if (missing.Count > 0)
+        {
+            NotifyPendingCopiesChanged();
+            UserMessage?.Invoke($"待复制列表中有 {missing.Count} 项已不存在，已自动移除。");
+        }
+
+        var sources = PendingCopies.Select(p => p.Path).ToList();
+        if (sources.Count == 0)
+            return false;
+
+        var completed = await RunTransferAsync(sources, targetDirectory,
+            isCut: false, clearClipboardWhenDone: false);
+
+        if (completed && !_lastTransferHadFailures)
+        {
+            PendingCopies.Clear();
+            NotifyPendingCopiesChanged();
+        }
+
+        return completed;
+    }
+
+    private void NotifyPendingCopiesChanged()
+    {
+        OnPropertyChanged(nameof(HasPendingCopies));
+        OnPropertyChanged(nameof(IsPendingCopiesEmpty));
+        OnPropertyChanged(nameof(PendingCopiesCount));
+        OnPropertyChanged(nameof(PendingCopiesTitle));
+        AddSelectionToPendingCopiesCommand.NotifyCanExecuteChanged();
+    }
 
     // ---------- 文件操作 ----------
 
@@ -762,6 +873,7 @@ public partial class FileExplorerViewModel : ObservableObject
         if (IsOperationInProgress || IsConflictPromptVisible)
             return false;
 
+        _lastTransferHadFailures = false;
         var plans = new List<PastePlan>();
         var skippedSameLocation = 0;
 
@@ -872,6 +984,7 @@ public partial class FileExplorerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            _lastTransferHadFailures = true;
             Log.Error("文件传输失败", ex);
             UserMessage?.Invoke("文件操作未能完成，请稍后重试；详细信息已写入日志。");
         }
@@ -911,6 +1024,8 @@ public partial class FileExplorerViewModel : ObservableObject
         }
 
         await LoadDirectoryAsync(FileListChangeKind.Navigation);
+
+        _lastTransferHadFailures = result.Failed > 0;
 
         // 逐个条目失败不再静默：结束后统一告知，避免用户以为全部成功
         if (!cancelled && result.Failed > 0)
@@ -1385,6 +1500,8 @@ public partial class FileExplorerViewModel : ObservableObject
 
     private bool CanPaste() => IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible;
 
+    private bool _lastTransferHadFailures;
+
     private bool CanRename() =>
         IsRealDrive && !IsOperationInProgress && !IsConflictPromptVisible && _entries.Count(e => e.IsSelected) == 1;
 
@@ -1397,6 +1514,7 @@ public partial class FileExplorerViewModel : ObservableObject
 
         CopyCommand.NotifyCanExecuteChanged();
         CutCommand.NotifyCanExecuteChanged();
+        AddSelectionToPendingCopiesCommand.NotifyCanExecuteChanged();
         PasteCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
         RenameCommand.NotifyCanExecuteChanged();

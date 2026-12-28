@@ -580,8 +580,27 @@
                     </StackPanel>
                 </StackPanel>
 
-                <TextBlock Grid.Column="1" Text="{Binding ItemCountText}" Classes="Caption"
-                           VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ItemCountText}" Classes="Caption"
+                               VerticalAlignment="Center"/>
+                    <!-- 待复制列表入口：跨文件夹收集要一起复制的项目 -->
+                    <Button x:Name="PendingButton" Classes="CommandButton"
+                            IsVisible="{Binding CanUsePendingCopies}"
+                            Click="OnPendingCopiesClick"
+                            ToolTip.Tip="待复制列表">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Text="&#xE7BF;" Classes="CommandIcon"/>
+                            <TextBlock Text="待复制" Classes="CommandText"/>
+                            <Border CornerRadius="9" MinWidth="18" Height="18" Padding="5,0"
+                                    Background="{DynamicResource SystemControlBackgroundAccentBrush}"
+                                    IsVisible="{Binding HasPendingCopies}" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding PendingCopiesCount}" FontSize="11"
+                                           Foreground="White"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <!-- 批量复制操作区：左对齐，避免在大屏上被忽视 -->
@@ -619,6 +638,15 @@
                     <StackPanel Orientation="Horizontal" Spacing="5">
                         <TextBlock Text="&#xE8C8;" Classes="CommandIcon"/>
                         <TextBlock Text="复制到其他位置…" Classes="CommandText"/>
+                    </StackPanel>
+                </Button>
+                <Button Classes="CommandButton"
+                        IsEnabled="{Binding HasCurrentSelection}"
+                        Command="{Binding AddSelectionToPendingCopiesCommand}"
+                        ToolTip.Tip="把勾选的项目加入待复制列表，切换文件夹后仍可一起复制">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Text="&#xE710;" Classes="CommandIcon"/>
+                        <TextBlock Text="加入待复制" Classes="CommandText"/>
                     </StackPanel>
                 </Button>
 
@@ -928,6 +956,78 @@
                             </Grid>
                         </Button>
                     </StackPanel>
+                </Border>
+            </Popup>
+
+            <!-- 待复制列表浮层：跨文件夹收集要批量复制的项目 -->
+            <Popup x:Name="PendingPopup" Placement="BottomEdgeAlignedRight"
+                   IsLightDismissEnabled="True" VerticalOffset="4"
+                   Opened="OnMenuPopupOpened">
+                <Border x:Name="PendingPopupCard" Classes="MenuCard" Width="360" Padding="0">
+                    <Grid RowDefinitions="Auto,Auto,Auto">
+                        <Grid Margin="12,10,8,6" ColumnDefinitions="*,Auto">
+                            <TextBlock Text="{Binding PendingCopiesTitle}" FontSize="13" FontWeight="SemiBold"
+                                       VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Classes="MenuRow" Height="26" MinHeight="26" Padding="8,4"
+                                    Command="{Binding ClearPendingCopiesCommand}"
+                                    IsVisible="{Binding HasPendingCopies}" ToolTip.Tip="清空待复制列表">
+                                <TextBlock Text="清空" FontSize="12"/>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock Grid.Row="1" Text="勾选文件后点「加入待复制」，可切换到其它文件夹继续添加。"
+                                   Classes="Caption" Margin="12,2,12,12" TextWrapping="Wrap"
+                                   IsVisible="{Binding IsPendingCopiesEmpty}"/>
+
+                        <ScrollViewer Grid.Row="1" MaxHeight="260" IsVisible="{Binding HasPendingCopies}">
+                            <ItemsControl ItemsSource="{Binding PendingCopies}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PendingCopyItem">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" Margin="12,4">
+                                            <TextBlock Text="{Binding IconGlyph}"
+                                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                       FontSize="15" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                            <StackPanel Grid.Column="1" Margin="10,0,8,0" Spacing="1"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" FontSize="13"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Text="{Binding DirectoryName}" Classes="Caption"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Classes="NavButton" Width="26" Height="26"
+                                                    MinHeight="26" Click="OnRemovePendingCopyClick"
+                                                    ToolTip.Tip="从待复制列表移除">
+                                                <TextBlock Text="&#xE711;" Classes="NavIcon" FontSize="12"/>
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <StackPanel Grid.Row="2" Margin="12,8,12,12" Spacing="8"
+                                    IsVisible="{Binding HasPendingCopies}">
+                            <Border Classes="MenuSeparator"/>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Classes="AccentAction" IsVisible="{Binding IsRealUsbDrive}"
+                                        Click="OnCopyPendingToDesktopClick"
+                                        ToolTip.Tip="把待复制列表中的项目复制到桌面">
+                                    <TextBlock Text="复制到桌面" Classes="CommandText"/>
+                                </Button>
+                                <Button Classes="AccentAction" IsVisible="{Binding IsRealUsbDrive}"
+                                        Click="OnCopyPendingToChosenLocationClick"
+                                        ToolTip.Tip="选择目标文件夹并复制待复制列表">
+                                    <TextBlock Text="复制到其他位置…" Classes="CommandText"/>
+                                </Button>
+                                <Button Classes="AccentAction" IsVisible="{Binding IsSystemLocation}"
+                                        Click="OnCopyPendingToUsbClick"
+                                        ToolTip.Tip="把待复制列表中的项目复制到 U 盘">
+                                    <TextBlock Text="复制到 U 盘" Classes="CommandText"/>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
                 </Border>
             </Popup>
 
