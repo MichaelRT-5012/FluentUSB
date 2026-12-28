@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -160,6 +161,36 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
     [DllImport("user32.dll")]
     private static extern uint GetDoubleClickTime();
 
+    // UIAccess / 管理员进程无法接收资源管理器发来的 OLE 拖放，改用 WM_DROPFILES 兜底
+    private const uint WmDropFiles = 0x0233;
+    private const uint WmCopyData = 0x004A;
+    private const uint WmCopyGlobalData = 0x0049;
+    private const uint MsgfltAllow = 1;
+    private const int VkShift = 0x10;
+    private Win32Properties.CustomWndProcHookCallback? _nativeDropWndProcHook;
+    private bool _nativeDropFallbackEnabled;
+
+    [DllImport("user32.dll")]
+    private static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, uint message, uint action, IntPtr changeFilterStruct);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern void DragAcceptFiles(IntPtr hwnd, bool fAccept);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint DragQueryFileW(IntPtr hDrop, uint iFile, StringBuilder? lpszFile, uint cch);
+
+    [DllImport("shell32.dll")]
+    private static extern void DragFinish(IntPtr hDrop);
+
+    [DllImport("user32.dll")]
+    private static extern short GetKeyState(int nVirtKey);
+
+    [DllImport("user32.dll")]
+    private static extern bool ScreenToClient(IntPtr hWnd, ref NativePoint lpPoint);
+
+    [DllImport("ole32.dll")]
+    private static extern int RevokeDragDrop(IntPtr pDropTargetWindow);
+
     private ResizeTarget _resizeTarget;
     private double _resizeStartX;
     private double _resizeStartWidth;
@@ -225,14 +256,17 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
             CancelTouchGesture();
         };
 
-        // 拖入文件：走 Avalonia 的托管拖放通道。
-        // DragDrop.AllowDrop 是「继承型」附加属性，在窗口上开启后整棵可视树都会成为拖放目标；
-        // 不开启的话 DragDropDevice 找不到目标，资源管理器里的光标会一直是「打叉」。
-        DragDrop.SetAllowDrop(this, true);
-        AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
-        AddHandler(DragDrop.DragOverEvent, OnDragOver);
-        AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
-        AddHandler(DragDrop.DropEvent, OnDrop);
+        // 拖入文件：普通模式走 Avalonia 的托管 OLE 拖放通道；
+        // 仍处于高完整性（UIAccess 未能降级或管理员运行）时会被 UIPI 拦截 OLE 拖放，改用 WM_DROPFILES 原生通道。
+        var useNativeDropFallback = ToastZOrderKeeper.IsHighIntegrity;
+        if (!useNativeDropFallback)
+        {
+            DragDrop.SetAllowDrop(this, true);
+            AddHandler(DragDrop.DragEnterEvent, OnDragEnter);
+            AddHandler(DragDrop.DragOverEvent, OnDragOver);
+            AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
+            AddHandler(DragDrop.DropEvent, OnDrop);
+        }
 
         // 拖入反馈：投放区从上方展开（让文件列表下推），并淡入
         DropZoneBand.Transitions = new Transitions
@@ -276,10 +310,15 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         };
 
         // 窗口显示后才有句柄，此时才能应用原生背景效果
-        Opened += (_, _) => BackdropService.Apply(this);
+        Opened += (_, _) =>
+        {
+            BackdropService.Apply(this);
+            EnableNativeDropFallback();
+        };
         ActualThemeVariantChanged += (_, _) => BackdropService.Apply(this);
         Closed += (_, _) =>
         {
+            DisableNativeDropFallback();
             _rowTimer?.Stop();
             _viewModel.CancelConflictPrompt();
             CancelTouchGesture();
@@ -791,6 +830,149 @@ public partial class FileExplorerWindow : Window, IAppearanceHost
         var started = await _viewModel.CopySelectionToAsync(targetDirectory);
         if (!started)
             Log.Info($"复制未开始：目标={targetDirectory}，未勾选项目或正在执行其它操作");
+    }
+
+    // ---------- 原生拖放兜底（UIAccess / 管理员模式） ----------
+
+    private void EnableNativeDropFallback()
+    {
+        if (_nativeDropFallbackEnabled)
+            return;
+
+        if (!ToastZOrderKeeper.IsHighIntegrity)
+            return;
+
+        var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        _nativeDropFallbackEnabled = true;
+        _nativeDropWndProcHook = OnNativeWndProc;
+        Win32Properties.AddWndProcHookCallback(this, _nativeDropWndProcHook);
+
+        // Avalonia 的窗口默认注册了 OLE 拖放目标；高完整性进程下 OLE 会被 UIPI 拦截，
+        // 资源管理器也就不会退回 WM_DROPFILES。先撤销注册，让资源管理器走原生投放通道。
+        var revokeResult = RevokeDragDrop(hwnd);
+        Log.Info($"原生拖放：撤销 OLE 拖放注册结果=0x{revokeResult:X8}");
+
+        ChangeWindowMessageFilterEx(hwnd, WmDropFiles, MsgfltAllow, IntPtr.Zero);
+        ChangeWindowMessageFilterEx(hwnd, WmCopyData, MsgfltAllow, IntPtr.Zero);
+        ChangeWindowMessageFilterEx(hwnd, WmCopyGlobalData, MsgfltAllow, IntPtr.Zero);
+        DragAcceptFiles(hwnd, true);
+        Log.Info("已启用原生文件拖放（UIA/管理员模式）");
+    }
+
+    private void DisableNativeDropFallback()
+    {
+        if (!_nativeDropFallbackEnabled)
+            return;
+
+        _nativeDropFallbackEnabled = false;
+        try
+        {
+            var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+            if (hwnd != IntPtr.Zero)
+                DragAcceptFiles(hwnd, false);
+
+            if (_nativeDropWndProcHook is not null)
+            {
+                Win32Properties.RemoveWndProcHookCallback(this, _nativeDropWndProcHook);
+                _nativeDropWndProcHook = null;
+            }
+        }
+        catch (Exception)
+        {
+            // 窗口关闭阶段忽略清理异常
+        }
+    }
+
+    private IntPtr OnNativeWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != WmDropFiles)
+            return IntPtr.Zero;
+
+        handled = true;
+        try
+        {
+            var paths = ReadNativeDropFiles(wParam);
+            DragFinish(wParam);
+            if (paths.Count == 0)
+            {
+                Log.Info("原生拖放：未读到文件路径");
+                return IntPtr.Zero;
+            }
+
+            var position = GetNativeDropPosition();
+            Dispatcher.UIThread.Post(() => HandleNativeFileDrop(paths, position));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("原生拖放处理失败", ex);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private static List<string> ReadNativeDropFiles(IntPtr hDrop)
+    {
+        var paths = new List<string>();
+        var count = DragQueryFileW(hDrop, 0xFFFFFFFF, null, 0);
+        for (uint i = 0; i < count; i++)
+        {
+            var length = (int)DragQueryFileW(hDrop, i, null, 0);
+            if (length <= 0)
+                continue;
+
+            var builder = new StringBuilder(length + 1);
+            if (DragQueryFileW(hDrop, i, builder, (uint)builder.Capacity) > 0)
+                paths.Add(builder.ToString());
+        }
+
+        return paths;
+    }
+
+    private Point GetNativeDropPosition()
+    {
+        var hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (hwnd != IntPtr.Zero && GetCursorPos(out var point) && ScreenToClient(hwnd, ref point))
+        {
+            var scale = RenderScaling > 0 ? RenderScaling : 1;
+            return new Point(point.X / scale, point.Y / scale);
+        }
+
+        return new Point(Bounds.Width / 2, Bounds.Height / 2);
+    }
+
+    private void HandleNativeFileDrop(List<string> paths, Point position)
+    {
+        _dragFilePaths = null;
+        ClearDropHighlight();
+        HideDropAffordance(immediate: true);
+
+        if (IsOverCancelZone(position))
+        {
+            Log.Info("原生拖放取消：松手在取消区，不复制或移动文件");
+            return;
+        }
+
+        if (!_viewModel.CanAcceptDrop)
+        {
+            Log.Info("原生拖放被忽略：当前不可写入（示例盘或正在执行操作）");
+            return;
+        }
+
+        var (directory, _) = ResolveDropTargetFromClient(position);
+        if (IsOverDropZone(position))
+            directory = _viewModel.PathText;
+        directory ??= _viewModel.PathText;
+
+        var move = (GetKeyState(VkShift) & 0x8000) != 0;
+        BringToFront(activate: true);
+
+        Log.Info($"原生拖放落点：目标={directory}，文件数={paths.Count}，移动={move}");
+        Log.Info($"原生拖放文件：{string.Join("、", paths.Take(10))}{(paths.Count > 10 ? " …" : string.Empty)}");
+
+        _ = SafeDropAsync(paths, directory, move);
     }
 
     // ---------- 托管拖放（资源管理器 → 本窗口） ----------

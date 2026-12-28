@@ -72,6 +72,10 @@ sealed class Program
 
         try
         {
+            // UIA 副本默认会被系统放到高完整性级别，资源管理器拖放会被 UIPI 拦截；
+            // 在保留 UIA 令牌的前提下降到中完整性，让文件拖入与拖入动画恢复正常。
+            UiaAccessService.TryLowerToMediumIntegrity();
+
             // 上次自动更新可能留下 .old 程序与下载缓存，启动后尽早清理
             UpdateDeploymentService.CleanupAtStartup();
 

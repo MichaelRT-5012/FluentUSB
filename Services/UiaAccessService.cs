@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 
@@ -169,8 +170,167 @@ public static class FluentUsbManifestPatcher {
 }
 """;
 
+    private const int TokenIntegrityLevel = 25;
+    private const uint TokenQuery = 0x0008;
+    private const uint TokenAdjustDefault = 0x0080;
+    private const int SeGroupIntegrity = 0x20;
+    private const int MediumIntegrityRid = 0x2000;
+    private const int HighIntegrityRid = 0x3000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SidAndAttributes
+    {
+        public IntPtr Sid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenMandatoryLabel
+    {
+        public SidAndAttributes Label;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass,
+        out int tokenInformation, int tokenInformationLength, out int returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass,
+        IntPtr tokenInformation, int tokenInformationLength, out int returnLength);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SetTokenInformation(IntPtr tokenHandle, int tokenInformationClass,
+        IntPtr tokenInformation, int tokenInformationLength);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ConvertStringSidToSidW(string stringSid, out IntPtr sid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern int GetLengthSid(IntPtr sid);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr hMem);
+
     private static readonly string AppDataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FluentUSB");
+
+    /// <summary>当前进程是否处于高完整性级别（UIAccess 副本启动后通常为高完整性）。</summary>
+    public static bool IsHighIntegrity => GetCurrentIntegrityRid() >= HighIntegrityRid;
+
+    /// <summary>读取当前进程令牌的完整性级别 RID（中=0x2000，高=0x3000）。</summary>
+    public static int GetCurrentIntegrityRid()
+    {
+        if (!OpenProcessToken(GetCurrentProcess(), TokenQuery, out var token))
+            return 0;
+
+        try
+        {
+            GetTokenInformation(token, TokenIntegrityLevel, IntPtr.Zero, 0, out var size);
+            if (size <= 0)
+                return 0;
+
+            var buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (!GetTokenInformation(token, TokenIntegrityLevel, buffer, size, out _))
+                    return 0;
+
+                var sid = Marshal.ReadIntPtr(buffer);
+                if (sid == IntPtr.Zero)
+                    return 0;
+
+                var count = Marshal.ReadByte(sid, 1);
+                if (count == 0)
+                    return 0;
+
+                return Marshal.ReadInt32(sid, 8 + (count - 1) * 4);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    /// <summary>
+    /// UIAccess 副本会被系统放到高完整性级别，导致资源管理器发来的 OLE 拖放被 UIPI 拦截。
+    /// 在保留 TokenUIAccess 的前提下尝试把自身降到中完整性，恢复拖放与拖入动画。
+    /// </summary>
+    public static bool TryLowerToMediumIntegrity()
+    {
+        try
+        {
+            if (!ToastZOrderKeeper.HasUIAccessToken)
+                return false;
+
+            var rid = GetCurrentIntegrityRid();
+            if (rid > 0 && rid <= MediumIntegrityRid)
+                return true;
+
+            if (!OpenProcessToken(GetCurrentProcess(), TokenQuery | TokenAdjustDefault, out var token))
+            {
+                Log.Warn($"降低 UIA 进程完整性级别失败：无法打开令牌（{Marshal.GetLastWin32Error()}）");
+                return false;
+            }
+
+            IntPtr sid = IntPtr.Zero;
+            try
+            {
+                if (!ConvertStringSidToSidW("S-1-16-8192", out sid))
+                {
+                    Log.Warn($"降低 UIA 进程完整性级别失败：无法创建中完整性 SID（{Marshal.GetLastWin32Error()}）");
+                    return false;
+                }
+
+                var label = new TokenMandatoryLabel
+                {
+                    Label = new SidAndAttributes { Sid = sid, Attributes = SeGroupIntegrity },
+                };
+                var size = Marshal.SizeOf<TokenMandatoryLabel>() + GetLengthSid(sid);
+                var ptr = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(label, ptr, false);
+                    if (!SetTokenInformation(token, TokenIntegrityLevel, ptr, size))
+                    {
+                        Log.Warn($"降低 UIA 进程完整性级别失败：{Marshal.GetLastWin32Error()}");
+                        return false;
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(ptr);
+                }
+
+                Log.Info($"已将 UIA 进程完整性级别从 {rid} 降为中完整性，保留 UIA 令牌并恢复拖放");
+                return true;
+            }
+            finally
+            {
+                if (sid != IntPtr.Zero)
+                    LocalFree(sid);
+                CloseHandle(token);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"降低 UIA 进程完整性级别异常：{ex.Message}");
+            return false;
+        }
+    }
 
     public static string InstalledExePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FluentUSB", "FluentUSB.exe");

@@ -763,6 +763,7 @@ public partial class FileExplorerViewModel : ObservableObject
             return false;
 
         var plans = new List<PastePlan>();
+        var skippedSameLocation = 0;
 
         foreach (var source in sources)
         {
@@ -772,21 +773,28 @@ public partial class FileExplorerViewModel : ObservableObject
 
             // 不能把文件夹复制/移动到它自己或它的子目录里
             if (isDirectory && IsSameOrChild(targetDirectory, source))
+            {
+                skippedSameLocation++;
                 continue;
+            }
 
-            // 剪切到原目录等同于不操作（与资源管理器一致）
-            if (isCut && string.Equals(
-                    Path.GetDirectoryName(source.TrimEnd(Path.DirectorySeparatorChar)),
-                    targetDirectory.TrimEnd(Path.DirectorySeparatorChar),
-                    StringComparison.OrdinalIgnoreCase))
+            // 复制/移动文件到它原来所在的目录，或剪切到原目录，等同于不操作（与资源管理器一致）
+            var sourceParent = Path.GetDirectoryName(source.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var normalizedTarget = targetDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if ((isCut || !isDirectory) && string.Equals(sourceParent, normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                skippedSameLocation++;
                 continue;
+            }
 
             plans.Add(new PastePlan(source, isDirectory));
         }
 
         if (plans.Count == 0)
         {
-            Log.Info($"拖放：没有可复制的项目（源 {sources.Count} 项，目标={targetDirectory}）");
+            Log.Info($"拖放：没有可复制的项目（源 {sources.Count} 项，跳过同位置 {skippedSameLocation} 项，目标={targetDirectory}）");
+            if (skippedSameLocation > 0)
+                UserMessage?.Invoke("这些项目已经在目标文件夹中，无需复制或移动。");
             return false;
         }
 

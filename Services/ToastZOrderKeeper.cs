@@ -14,6 +14,7 @@ namespace FluentUSB.Services;
 internal sealed class ToastZOrderKeeper : IDisposable
 {
     private const int TokenUIAccess = 26;
+    private const int TokenElevation = 20;
     private const uint TokenQuery = 0x0008;
 
     private const uint EventSystemForeground = 0x0003;
@@ -27,7 +28,8 @@ internal sealed class ToastZOrderKeeper : IDisposable
     private const uint SwpNoownerzorder = 0x0200;
     private static readonly IntPtr HwndTopmost = new(-1);
 
-    private static readonly Lazy<bool> UiaToken = new(HasUIAccessTokenCore);
+    private static readonly Lazy<bool> UiaToken = new(() => HasTokenFlag(TokenUIAccess));
+    private static readonly Lazy<bool> ElevatedToken = new(() => HasTokenFlag(TokenElevation));
     private static int _uiaStateLogged;
 
     private readonly Window _window;
@@ -53,6 +55,12 @@ internal sealed class ToastZOrderKeeper : IDisposable
 
     /// <summary>当前进程是否真正持有 UIAccess 令牌。</summary>
     public static bool HasUIAccessToken => UiaToken.Value;
+
+    /// <summary>当前进程是否以管理员身份运行（高完整性级别）。</summary>
+    public static bool IsProcessElevated => ElevatedToken.Value;
+
+    /// <summary>当前进程是否处于高完整性级别（UIAccess 副本默认会是高完整性）。</summary>
+    public static bool IsHighIntegrity => UiaAccessService.IsHighIntegrity;
 
     private void OnOpened(object? sender, EventArgs e)
     {
@@ -249,14 +257,14 @@ internal sealed class ToastZOrderKeeper : IDisposable
         StopKeepAlive();
     }
 
-    private static bool HasUIAccessTokenCore()
+    private static bool HasTokenFlag(int informationClass)
     {
         if (!OpenProcessToken(GetCurrentProcess(), TokenQuery, out var token))
             return false;
 
         try
         {
-            if (!GetTokenInformation(token, TokenUIAccess, out int enabled, sizeof(int), out _))
+            if (!GetTokenInformation(token, informationClass, out int enabled, sizeof(int), out _))
                 return false;
 
             return enabled != 0;
